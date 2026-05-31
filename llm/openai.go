@@ -12,27 +12,61 @@ import (
 	"time"
 )
 
-const defaultOpenAIModel = "gpt-4o"
-
-// OpenAI implements Provider against the OpenAI Chat Completions API and any
+// openAI implements Provider against the OpenAI Chat Completions API and any
 // OpenAI-compatible endpoint (Ollama, OpenRouter, DeepSeek, vLLM, Together,
-// Groq, ...).
-//
-// These endpoints cache prompt prefixes automatically, so there is no
-// explicit cache handling here — reusing a stable message prefix across
-// calls yields cache hits with no extra work.
-type OpenAI struct {
-	APIKey  string
-	BaseURL string
-	Model   string
+// Groq, ...). These endpoints cache prompt prefixes automatically, so there is
+// no explicit cache handling here.
+type openAI struct {
+	apiKey  string
+	baseURL string
+	model   string
 
-	// RouteProvider and ReasoningEffort are construction-time, provider-
-	// specific knobs (not part of the neutral Request).
-	RouteProvider   string
-	ReasoningEffort string
+	// Construction-time, provider-specific options (not on the neutral Request).
+	routeProvider   string
+	reasoningEffort string
+	stripThinkTags  bool
 }
 
-var _ Provider = (*OpenAI)(nil)
+var _ Provider = (*openAI)(nil)
+
+// OpenAIOption configures NewOpenAI.
+type OpenAIOption func(*openAI)
+
+// WithRouteProvider forces a single upstream provider on OpenRouter (e.g.
+// "DeepSeek").
+func WithRouteProvider(p string) OpenAIOption {
+	return func(o *openAI) { o.routeProvider = p }
+}
+
+// WithReasoningEffort sets the reasoning budget on supporting endpoints
+// ("high", "medium", "low", ...).
+func WithReasoningEffort(effort string) OpenAIOption {
+	return func(o *openAI) { o.reasoningEffort = effort }
+}
+
+// WithStripThinkTags removes <think>...</think> reasoning blocks from Complete
+// output (reasoning models like DeepSeek R1 emit chain-of-thought that breaks
+// strict downstream parsers). Off by default; stream output is never stripped.
+func WithStripThinkTags() OpenAIOption {
+	return func(o *openAI) { o.stripThinkTags = true }
+}
+
+// NewOpenAI returns a provider for an OpenAI-compatible endpoint. baseURL and
+// model are required (e.g. https://api.openai.com/v1, http://localhost:11434/v1).
+// apiKey may be empty for local endpoints that need no auth.
+func NewOpenAI(baseURL, apiKey, model string, opts ...OpenAIOption) (Provider, error) {
+	if baseURL == "" {
+		return nil, fmt.Errorf("openai: base URL is required (e.g. https://api.openai.com/v1)")
+	}
+	if model == "" {
+		return nil, fmt.Errorf("openai: model is required")
+	}
+	o := &openAI{baseURL: baseURL, apiKey: apiKey, model: model}
+	for _, opt := range opts {
+		opt(o)
+	}
+	return o, nil
+}
 
 type openaiReq struct {
 	Model         string               `json:"model"`
@@ -85,14 +119,7 @@ func (u *openaiUsage) stats(durationMS int) *Stats {
 	return s
 }
 
-func (o *OpenAI) model() string {
-	if o.Model != "" {
-		return o.Model
-	}
-	return defaultOpenAIModel
-}
-
-func (o *OpenAI) buildRequest(req Request, stream bool) openaiReq {
+func (o *openAI) buildRequest(req Request, stream bool) openaiReq {
 	msgs := make([]openaiMessage, 0, len(req.Messages)+1)
 	if req.System != "" {
 		msgs = append(msgs, openaiMessage{Role: "system", Content: req.System})
@@ -101,7 +128,7 @@ func (o *OpenAI) buildRequest(req Request, stream bool) openaiReq {
 		msgs = append(msgs, openaiMessage{Role: string(m.Role), Content: m.Content})
 	}
 	out := openaiReq{
-		Model:     o.model(),
+		Model:     o.model,
 		Messages:  msgs,
 		MaxTokens: req.MaxTokens,
 		Stream:    stream,
@@ -109,31 +136,31 @@ func (o *OpenAI) buildRequest(req Request, stream bool) openaiReq {
 	if stream {
 		out.StreamOptions = &openaiStreamOptions{IncludeUsage: true}
 	}
-	if o.RouteProvider != "" {
-		out.Provider = &openaiRoute{Order: []string{o.RouteProvider}, AllowFallbacks: false}
+	if o.routeProvider != "" {
+		out.Provider = &openaiRoute{Order: []string{o.routeProvider}, AllowFallbacks: false}
 	}
-	if o.ReasoningEffort != "" {
-		out.Reasoning = &openaiReasoning{Effort: o.ReasoningEffort}
+	if o.reasoningEffort != "" {
+		out.Reasoning = &openaiReasoning{Effort: o.reasoningEffort}
 	}
 	return out
 }
 
-func (o *OpenAI) httpRequest(ctx context.Context, body []byte) (*http.Request, error) {
-	url := strings.TrimRight(o.BaseURL, "/") + "/chat/completions"
+func (o *openAI) httpRequest(ctx context.Context, body []byte) (*http.Request, error) {
+	url := strings.TrimRight(o.baseURL, "/") + "/chat/completions"
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
-	// An empty APIKey omits Authorization on purpose: local OpenAI-compatible
+	// An empty apiKey omits Authorization on purpose: local OpenAI-compatible
 	// endpoints (Ollama, vLLM) need no auth. Hosted OpenAI will return 401.
-	if o.APIKey != "" {
-		r.Header.Set("Authorization", "Bearer "+o.APIKey)
+	if o.apiKey != "" {
+		r.Header.Set("Authorization", "Bearer "+o.apiKey)
 	}
 	return r, nil
 }
 
-func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
+func (o *openAI) Complete(ctx context.Context, req Request) (Response, error) {
 	body, err := json.Marshal(o.buildRequest(req, false))
 	if err != nil {
 		return Response{}, fmt.Errorf("openai: marshal request: %w", err)
@@ -177,14 +204,18 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(parsed.Choices) == 0 {
 		return Response{}, fmt.Errorf("openai: no choices in response")
 	}
+	text := parsed.Choices[0].Message.Content
+	if o.stripThinkTags {
+		text = stripThinkTags(text)
+	}
 	return Response{
-		Text:         stripThinkTags(parsed.Choices[0].Message.Content),
+		Text:         text,
 		FinishReason: normalizeFinishReason(parsed.Choices[0].FinishReason),
 		Stats:        parsed.Usage.stats(int(time.Since(start).Milliseconds())),
 	}, nil
 }
 
-func (o *OpenAI) Stream(ctx context.Context, req Request) (Stream, error) {
+func (o *openAI) Stream(ctx context.Context, req Request) (Stream, error) {
 	body, err := json.Marshal(o.buildRequest(req, true))
 	if err != nil {
 		return nil, fmt.Errorf("openai: marshal request: %w", err)
@@ -260,10 +291,8 @@ func (o *OpenAI) Stream(ctx context.Context, req Request) (Stream, error) {
 	return s, nil
 }
 
-// stripThinkTags removes <think>...</think> reasoning blocks emitted by some
-// reasoning models (DeepSeek R1, Qwen thinking variants). Applied to
-// Complete output, where the reasoning would otherwise break downstream
-// XML/JSON parsers. Stream deltas are left raw.
+// stripThinkTags removes <think>...</think> reasoning blocks. Applied to
+// Complete output only when WithStripThinkTags is set; stream deltas are raw.
 func stripThinkTags(s string) string {
 	for {
 		before, after, found := strings.Cut(s, "<think>")

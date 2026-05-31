@@ -1,0 +1,40 @@
+// Package llm is a model-agnostic provider abstraction for LLM completions
+// and streaming, with implementations for the Claude CLI, the Anthropic
+// Messages API, and OpenAI-compatible Chat Completions endpoints (OpenAI,
+// Ollama, OpenRouter, DeepSeek, vLLM, ...).
+//
+// It is a public, shared package: decide's own commands and the separate
+// decide-hub module both consume it. The API surface is therefore a committed
+// contract — keep it minimal.
+//
+// v0: the exported surface may still change until decide-hub actually adopts
+// it; the decide/decide-hub coordination model for breaking changes is not yet
+// settled (see decisions/pkg-llm-public-placement.md).
+//
+// # Construction
+//
+// Each provider has its own constructor returning the Provider interface:
+// NewClaudeCLI, NewAnthropic, NewOpenAI. The concrete types are unexported, so
+// callers depend only on Provider (or the narrower Completer / Streamer).
+//
+// # Caching
+//
+// Caching is always on and is a provider responsibility, not a caller concern.
+// Callers build a Request.Messages list and the provider transparently reuses
+// the cacheable prefix (everything before the final, variable message):
+//
+//   - Anthropic sets a top-level cache_control breakpoint (automatic caching):
+//     it caches up to the last block and moves the breakpoint forward as the
+//     conversation grows.
+//   - OpenAI-compatible endpoints cache prefixes automatically.
+//   - ClaudeCLI writes the stable prefix to a temp file and passes it via
+//     --system-prompt-file (a byte-stable system prompt), so separate
+//     `claude -p` processes reuse the server-side prompt cache; the final
+//     message goes on stdin. (The CLI only caches the system prompt as a
+//     distinct block, not a growing stdin prefix — hence the relocation.)
+//
+// There is no per-request cache flag and no continuation handle: the stable
+// prefix is content-addressed. Cross-call cache warming (issue one "prime"
+// request, await it, then fan out) is the caller's responsibility, because no
+// provider benefits from concurrent cold requests racing the same prefix.
+package llm

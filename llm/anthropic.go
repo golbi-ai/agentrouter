@@ -14,32 +14,42 @@ import (
 
 const (
 	defaultAnthropicURL       = "https://api.anthropic.com"
-	defaultAnthropicModel     = "claude-sonnet-4-6"
 	anthropicAPIVersion       = "2023-06-01"
 	anthropicDefaultMaxTokens = 16384
 )
 
-// Anthropic implements Provider against the Anthropic Messages API.
+// anthropic implements Provider against the Anthropic Messages API.
 //
-// Caching is always on: a single cache_control: {type: ephemeral} breakpoint
-// is placed on the trailing content block, so the whole input prefix
-// (system + all prior content) is cached. Reads rely on the API's backward
-// prefix lookback, so a "prime" request that writes the stable prefix lets
-// later requests sharing that prefix read it. See package docs.
-type Anthropic struct {
-	APIKey  string
-	BaseURL string
-	Model   string
+// Caching is always on via the top-level automatic cache_control parameter:
+// Anthropic places the breakpoint on the last cacheable block and moves it
+// forward as the conversation grows, so a shared prefix is reused across calls.
+type anthropic struct {
+	apiKey  string
+	baseURL string
+	model   string
 }
 
-var _ Provider = (*Anthropic)(nil)
+var _ Provider = (*anthropic)(nil)
+
+// NewAnthropic returns a provider backed by the Anthropic Messages API. apiKey
+// and model are required.
+func NewAnthropic(apiKey, model string) (Provider, error) {
+	if apiKey == "" {
+		return nil, fmt.Errorf("anthropic: api key is required")
+	}
+	if model == "" {
+		return nil, fmt.Errorf("anthropic: model is required")
+	}
+	return &anthropic{apiKey: apiKey, model: model}, nil
+}
 
 type anthropicReq struct {
-	Model     string             `json:"model"`
-	MaxTokens int                `json:"max_tokens"`
-	Stream    bool               `json:"stream,omitempty"`
-	System    []anthropicBlock   `json:"system,omitempty"`
-	Messages  []anthropicMessage `json:"messages"`
+	Model        string             `json:"model"`
+	MaxTokens    int                `json:"max_tokens"`
+	Stream       bool               `json:"stream,omitempty"`
+	CacheControl *anthropicCacheCC  `json:"cache_control,omitempty"`
+	System       []anthropicBlock   `json:"system,omitempty"`
+	Messages     []anthropicMessage `json:"messages"`
 }
 
 type anthropicMessage struct {
@@ -48,63 +58,46 @@ type anthropicMessage struct {
 }
 
 type anthropicBlock struct {
-	Type         string            `json:"type"`
-	Text         string            `json:"text"`
-	CacheControl *anthropicCacheCC `json:"cache_control,omitempty"`
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 type anthropicCacheCC struct {
 	Type string `json:"type"`
 }
 
-func (a *Anthropic) model() string {
-	if a.Model != "" {
-		return a.Model
-	}
-	return defaultAnthropicModel
-}
-
-func (a *Anthropic) baseURL() string {
-	if a.BaseURL != "" {
-		return strings.TrimRight(a.BaseURL, "/")
+func (a *anthropic) endpoint() string {
+	if a.baseURL != "" {
+		return strings.TrimRight(a.baseURL, "/")
 	}
 	return defaultAnthropicURL
 }
 
-// buildRequest assembles the wire request. The trailing content block of
-// the final message carries the cache_control breakpoint (cache-to-end).
-func (a *Anthropic) buildRequest(req Request, stream bool) anthropicReq {
+// buildRequest assembles the wire request. The single top-level cache_control
+// breakpoint enables automatic caching: Anthropic caches up to the last block
+// and advances the breakpoint as the conversation grows.
+func (a *anthropic) buildRequest(req Request, stream bool) anthropicReq {
 	maxTokens := req.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = anthropicDefaultMaxTokens
 	}
-
 	out := anthropicReq{
-		Model:     a.model(),
-		MaxTokens: maxTokens,
-		Stream:    stream,
-		Messages:  toAnthropicMessages(req.Messages),
+		Model:        a.model,
+		MaxTokens:    maxTokens,
+		Stream:       stream,
+		CacheControl: &anthropicCacheCC{Type: "ephemeral"},
+		Messages:     toAnthropicMessages(req.Messages),
 	}
 	if req.System != "" {
 		out.System = []anthropicBlock{{Type: "text", Text: req.System}}
-	}
-	// Place the single cache breakpoint on the last block of the last
-	// message: the entire prefix (system + messages up to here) is cached.
-	if n := len(out.Messages); n > 0 {
-		last := &out.Messages[n-1]
-		if b := len(last.Content); b > 0 {
-			last.Content[b-1].CacheControl = &anthropicCacheCC{Type: "ephemeral"}
-		}
 	}
 	return out
 }
 
 // toAnthropicMessages converts the neutral message list to the wire format,
-// merging consecutive same-role messages into one message with multiple
-// content blocks. Merging satisfies the API's role-alternation requirement
-// and keeps each original message as a distinct block, so the prefix hash
-// at the stable/variable boundary stays stable across prime and follow-up
-// requests (required for cache lookback to hit).
+// merging consecutive same-role messages into one message with multiple content
+// blocks. Merging keeps each original message a distinct block so the boundary
+// between a stable prefix and a varying tail stays stable for caching.
 func toAnthropicMessages(msgs []Message) []anthropicMessage {
 	var out []anthropicMessage
 	for _, m := range msgs {
@@ -119,13 +112,13 @@ func toAnthropicMessages(msgs []Message) []anthropicMessage {
 	return out
 }
 
-func (a *Anthropic) httpRequest(ctx context.Context, body []byte) (*http.Request, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, a.baseURL()+"/v1/messages", bytes.NewReader(body))
+func (a *anthropic) httpRequest(ctx context.Context, body []byte) (*http.Request, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint()+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-API-Key", a.APIKey)
+	r.Header.Set("X-API-Key", a.apiKey)
 	r.Header.Set("Anthropic-Version", anthropicAPIVersion)
 	return r, nil
 }
@@ -147,7 +140,7 @@ func (u anthropicUsage) stats(durationMS int) *Stats {
 	}
 }
 
-func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error) {
+func (a *anthropic) Complete(ctx context.Context, req Request) (Response, error) {
 	body, err := json.Marshal(a.buildRequest(req, false))
 	if err != nil {
 		return Response{}, fmt.Errorf("anthropic: marshal request: %w", err)
@@ -202,7 +195,7 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 	}, nil
 }
 
-func (a *Anthropic) Stream(ctx context.Context, req Request) (Stream, error) {
+func (a *anthropic) Stream(ctx context.Context, req Request) (Stream, error) {
 	body, err := json.Marshal(a.buildRequest(req, true))
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: marshal request: %w", err)

@@ -25,7 +25,7 @@ func TestStripThinkTags(t *testing.T) {
 }
 
 func TestOpenAIBuildRequest(t *testing.T) {
-	o := &OpenAI{Model: "m", RouteProvider: "DeepSeek", ReasoningEffort: "high"}
+	o := &openAI{model: "m", routeProvider: "DeepSeek", reasoningEffort: "high"}
 	req := Request{
 		System:    "sys",
 		Messages:  []Message{{RoleUser, "u1"}, {RoleAssistant, "a1"}, {RoleUser, "u2"}},
@@ -49,7 +49,6 @@ func TestOpenAIBuildRequest(t *testing.T) {
 		t.Errorf("reasoning = %+v", out.Reasoning)
 	}
 
-	// Non-stream omits stream_options; no system message when System empty.
 	out2 := o.buildRequest(Request{Messages: []Message{{RoleUser, "x"}}}, false)
 	if out2.StreamOptions != nil {
 		t.Error("non-stream request set stream_options")
@@ -71,7 +70,8 @@ func TestOpenAIComplete(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	o := &OpenAI{APIKey: "sk-test", BaseURL: srv.URL, Model: "m"}
+	// WithStripThinkTags on: the <think> block is removed.
+	o := &openAI{apiKey: "sk-test", baseURL: srv.URL, model: "m", stripThinkTags: true}
 	resp, err := o.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
 	if err != nil {
 		t.Fatalf("Complete = %v", err)
@@ -84,6 +84,16 @@ func TestOpenAIComplete(t *testing.T) {
 	}
 	if resp.Stats == nil || resp.Stats.InputTokens != 7 || resp.Stats.OutputTokens != 3 || resp.Stats.CacheReadInputTokens != 5 {
 		t.Errorf("Stats = %+v", resp.Stats)
+	}
+
+	// Default (stripping off): think tags pass through.
+	off := &openAI{apiKey: "sk-test", baseURL: srv.URL, model: "m"}
+	resp, err = off.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
+	if err != nil {
+		t.Fatalf("Complete (strip off) = %v", err)
+	}
+	if resp.Text != "<think>reasoning</think>hi there" {
+		t.Errorf("strip-off Text = %q, want raw with think tags", resp.Text)
 	}
 }
 
@@ -99,7 +109,7 @@ func TestOpenAIStream(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	o := &OpenAI{APIKey: "k", BaseURL: srv.URL}
+	o := &openAI{baseURL: srv.URL, model: "m"}
 	s, err := o.Stream(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
 	if err != nil {
 		t.Fatalf("Stream = %v", err)
@@ -108,7 +118,7 @@ func TestOpenAIStream(t *testing.T) {
 
 	var got string
 	for s.Next() {
-		got += s.Delta()
+		got += s.Chunk().Text
 	}
 	if err := s.Err(); err != nil {
 		t.Fatalf("stream Err = %v", err)

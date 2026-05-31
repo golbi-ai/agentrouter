@@ -12,15 +12,12 @@ import (
 	"github.com/golbi-ai/decide/internal/claude"
 )
 
-const (
-	cliTimeout = "5m"
-	// cliDefaultSystem is used when a request carries no system prompt and no
-	// cacheable prefix, so the stable --system-prompt-file content is never
-	// empty and the Claude Code default system prompt is always suppressed.
-	cliDefaultSystem = "You are a helpful assistant."
-)
+// cliDefaultSystem is used when a request carries no system prompt and no
+// cacheable prefix, so the stable --system-prompt-file content is never empty
+// and the Claude Code default system prompt is always suppressed.
+const cliDefaultSystem = "You are a helpful assistant."
 
-// ClaudeCLI implements Provider by shelling out to the claude CLI via
+// claudeCLI implements Provider by shelling out to the claude CLI via
 // internal/claude (the single subprocess entry point). It is the zero-config
 // default: no API key, just the claude binary installed and authenticated.
 //
@@ -45,19 +42,22 @@ const (
 // is rendered as system context rather than discrete turns — a fidelity
 // trade-off acceptable for the zero-config fallback provider; callers needing
 // exact turn structure should use an API provider.
-type ClaudeCLI struct {
-	Model string
+type claudeCLI struct {
+	model string
 }
 
-// NewClaudeCLI constructs a ClaudeCLI provider. model may be empty to use the
+var _ Provider = (*claudeCLI)(nil)
+
+// NewClaudeCLI returns the zero-config Claude CLI provider (no API key, just the
+// claude binary installed and authenticated). model may be empty to use the
 // claude CLI default.
-func NewClaudeCLI(model string) *ClaudeCLI {
-	return &ClaudeCLI{Model: model}
+func NewClaudeCLI(model string) Provider {
+	return &claudeCLI{model: model}
 }
 
-func (c *ClaudeCLI) modelName() string {
-	if c.Model != "" {
-		return c.Model
+func (c *claudeCLI) modelName() string {
+	if c.model != "" {
+		return c.model
 	}
 	return claude.DefaultModel
 }
@@ -82,7 +82,7 @@ func split(req Request) (system, tail string) {
 	return system, tail
 }
 
-func (c *ClaudeCLI) Complete(ctx context.Context, req Request) (Response, error) {
+func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("claude cli: request has no messages")
 	}
@@ -95,12 +95,12 @@ func (c *ClaudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 
 	// IsolateSettings and DisableTools are also forced by RunJSON's batch
 	// policy; set explicitly here so Complete and Stream read identically.
+	// No Timeout: cancellation is the caller's context, like the API providers.
 	r, err := claude.RunJSON(claude.Opts{
 		Ctx:                  ctx,
 		Prompt:               tail,
 		SystemPromptFile:     sysFile,
 		Model:                c.modelName(),
-		Timeout:              cliTimeout,
 		IsolateSettings:      true,
 		DisableTools:         true,
 		StrictMCPConfig:      true,
@@ -112,7 +112,7 @@ func (c *ClaudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 	return cliResponse(r), nil
 }
 
-func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
+func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	if len(req.Messages) == 0 {
 		return nil, fmt.Errorf("claude cli: request has no messages")
 	}
@@ -172,11 +172,12 @@ func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 			switch ev.Type {
 			case "assistant":
 				full := ev.text()
-				// Assistant events carry accumulated text; emit the suffix on
-				// a clean append and skip backtracks (the result event holds
-				// the authoritative final text).
+				// Assistant events carry accumulated text: emit the suffix on a
+				// clean append, or a full replacement when the model rewrites.
 				if strings.HasPrefix(full, last) {
 					s.push(full[len(last):])
+				} else {
+					s.replace(full)
 				}
 				last = full
 			case "result":

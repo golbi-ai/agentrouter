@@ -31,13 +31,12 @@ func TestToAnthropicMessagesMergesSameRole(t *testing.T) {
 	}
 }
 
-func TestBuildRequestCacheBreakpointOnTrailingBlock(t *testing.T) {
-	a := &Anthropic{Model: "m"}
-	req := Request{
+func TestBuildRequestTopLevelCacheControl(t *testing.T) {
+	a := &anthropic{model: "m"}
+	out := a.buildRequest(Request{
 		System:   "instructions",
 		Messages: []Message{{RoleUser, "corpus"}, {RoleUser, "diff"}},
-	}
-	out := a.buildRequest(req, false)
+	}, false)
 
 	if out.MaxTokens != anthropicDefaultMaxTokens {
 		t.Errorf("MaxTokens = %d, want default %d", out.MaxTokens, anthropicDefaultMaxTokens)
@@ -45,14 +44,9 @@ func TestBuildRequestCacheBreakpointOnTrailingBlock(t *testing.T) {
 	if len(out.System) != 1 || out.System[0].Text != "instructions" {
 		t.Errorf("system not set: %+v", out.System)
 	}
-	// Single message (merged), two blocks; cache_control only on the last.
-	last := out.Messages[len(out.Messages)-1]
-	if last.Content[0].CacheControl != nil {
-		t.Error("cache_control set on non-trailing block")
-	}
-	tb := last.Content[len(last.Content)-1]
-	if tb.CacheControl == nil || tb.CacheControl.Type != "ephemeral" {
-		t.Errorf("trailing block cache_control = %+v, want ephemeral", tb.CacheControl)
+	// Automatic caching: a single top-level cache_control, no per-block markup.
+	if out.CacheControl == nil || out.CacheControl.Type != "ephemeral" {
+		t.Errorf("top-level cache_control = %+v, want ephemeral", out.CacheControl)
 	}
 }
 
@@ -68,7 +62,7 @@ func TestAnthropicComplete(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := &Anthropic{APIKey: "sk-test", BaseURL: srv.URL, Model: "m"}
+	a := &anthropic{apiKey: "sk-test", baseURL: srv.URL, model: "m"}
 	resp, err := a.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
 	if err != nil {
 		t.Fatalf("Complete = %v", err)
@@ -91,7 +85,7 @@ func TestAnthropicCompleteHTTPError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := &Anthropic{APIKey: "k", BaseURL: srv.URL}
+	a := &anthropic{apiKey: "k", baseURL: srv.URL, model: "m"}
 	if _, err := a.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}}); err == nil {
 		t.Fatal("Complete on 429 = nil error, want error")
 	}
@@ -115,7 +109,7 @@ func TestAnthropicStream(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := &Anthropic{APIKey: "k", BaseURL: srv.URL}
+	a := &anthropic{apiKey: "k", baseURL: srv.URL, model: "m"}
 	s, err := a.Stream(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
 	if err != nil {
 		t.Fatalf("Stream = %v", err)
@@ -124,7 +118,7 @@ func TestAnthropicStream(t *testing.T) {
 
 	var got string
 	for s.Next() {
-		got += s.Delta()
+		got += s.Chunk().Text
 	}
 	if err := s.Err(); err != nil {
 		t.Fatalf("stream Err = %v", err)

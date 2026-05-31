@@ -1,36 +1,3 @@
-// Package llm is a model-agnostic provider abstraction for LLM completions
-// and streaming, with implementations for the Claude CLI, the Anthropic
-// Messages API, and OpenAI-compatible Chat Completions endpoints (OpenAI,
-// Ollama, OpenRouter, DeepSeek, vLLM, ...).
-//
-// It is a public, shared package: decide's own commands and the separate
-// decide-hub module both consume it. The API surface is therefore a
-// committed contract — keep it minimal.
-//
-// v0: the exported surface may still change until decide-hub actually adopts
-// it; the decide/decide-hub coordination model for breaking changes is not yet
-// settled (see decisions/pkg-llm-public-placement.md).
-//
-// # Caching
-//
-// Caching is always on and is a provider responsibility, not a caller
-// concern. Callers build a Request.Messages list and the provider
-// transparently reuses the cacheable prefix (everything before the final,
-// variable message):
-//
-//   - Anthropic places a cache_control breakpoint on the trailing block;
-//     reads use the API's backward prefix lookback.
-//   - OpenAI-compatible endpoints cache prefixes automatically.
-//   - ClaudeCLI writes the stable prefix to a temp file and passes it via
-//     --system-prompt-file (a byte-stable system prompt), so separate
-//     `claude -p` processes reuse the server-side prompt cache; the final
-//     message goes on stdin.
-//
-// There is no per-request cache flag and no continuation handle: the
-// stable prefix is content-addressed. Cross-call cache warming (issue one
-// "prime" request, await it, then fan out) is the caller's responsibility,
-// because no provider benefits from concurrent cold requests racing the
-// same prefix.
 package llm
 
 import "context"
@@ -120,13 +87,28 @@ type Provider interface {
 	Streamer
 }
 
+// Chunk is one streaming event. Text is incremental output to append — unless
+// Replace is true, in which case Text is the full content so far and replaces
+// whatever was accumulated. API providers only ever append; the Claude CLI
+// sets Replace when the assistant rewrites its output mid-stream.
+type Chunk struct {
+	Text    string
+	Replace bool
+}
+
 // Stream iterates over a streaming response. Typical use:
 //
 //	s, err := p.Stream(ctx, req)
 //	if err != nil { return err }
 //	defer s.Close()
+//	var buf strings.Builder
 //	for s.Next() {
-//		fmt.Print(s.Delta())
+//		if c := s.Chunk(); c.Replace {
+//			buf.Reset()
+//			buf.WriteString(c.Text)
+//		} else {
+//			buf.WriteString(c.Text)
+//		}
 //	}
 //	if err := s.Err(); err != nil { return err }
 //	final := s.Response() // accumulated text + Stats
@@ -134,8 +116,8 @@ type Stream interface {
 	// Next advances to the next chunk, returning false at end of stream or
 	// on error. Check Err after the loop to distinguish the two.
 	Next() bool
-	// Delta returns the incremental text for the current chunk.
-	Delta() string
+	// Chunk returns the current streaming event (append or replace).
+	Chunk() Chunk
 	// Response returns the accumulated text and final Stats. Valid once
 	// Next has returned false with no error.
 	Response() Response
@@ -146,8 +128,9 @@ type Stream interface {
 	Close() error
 }
 
-// normalizeFinishReason maps provider-specific stop reasons to the
-// normalized set used by Response.FinishReason.
+// normalizeFinishReason maps common provider stop reasons to "stop"/"length".
+// An unrecognized reason is passed through unchanged so information isn't lost;
+// "" means the provider reported no reason.
 func normalizeFinishReason(raw string) string {
 	switch raw {
 	case "stop", "end_turn", "stop_sequence":
@@ -155,6 +138,6 @@ func normalizeFinishReason(raw string) string {
 	case "length", "max_tokens":
 		return "length"
 	default:
-		return ""
+		return raw
 	}
 }
