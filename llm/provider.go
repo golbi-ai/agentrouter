@@ -21,8 +21,10 @@
 //   - Anthropic places a cache_control breakpoint on the trailing block;
 //     reads use the API's backward prefix lookback.
 //   - OpenAI-compatible endpoints cache prefixes automatically.
-//   - ClaudeCLI keeps a local prefix-hash -> session-id map and forks
-//     (completions) or resumes (streaming) a primed session.
+//   - ClaudeCLI writes the stable prefix to a temp file and passes it via
+//     --system-prompt-file (a byte-stable system prompt), so separate
+//     `claude -p` processes reuse the server-side prompt cache; the final
+//     message goes on stdin.
 //
 // There is no per-request cache flag and no continuation handle: the
 // stable prefix is content-addressed. Cross-call cache warming (issue one

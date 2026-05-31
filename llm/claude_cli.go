@@ -93,12 +93,16 @@ func (c *ClaudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 	}
 	defer cleanup()
 
+	// IsolateSettings and DisableTools are also forced by RunJSON's batch
+	// policy; set explicitly here so Complete and Stream read identically.
 	r, err := claude.RunJSON(claude.Opts{
 		Ctx:                  ctx,
 		Prompt:               tail,
 		SystemPromptFile:     sysFile,
 		Model:                c.modelName(),
 		Timeout:              cliTimeout,
+		IsolateSettings:      true,
+		DisableTools:         true,
 		StrictMCPConfig:      true,
 		DisableSlashCommands: true,
 	})
