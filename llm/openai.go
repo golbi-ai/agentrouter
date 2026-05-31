@@ -125,6 +125,8 @@ func (o *OpenAI) httpRequest(ctx context.Context, body []byte) (*http.Request, e
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
+	// An empty APIKey omits Authorization on purpose: local OpenAI-compatible
+	// endpoints (Ollama, vLLM) need no auth. Hosted OpenAI will return 401.
 	if o.APIKey != "" {
 		r.Header.Set("Authorization", "Bearer "+o.APIKey)
 	}
@@ -141,7 +143,7 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("openai: build request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return Response{}, fmt.Errorf("openai: %w", err)
 	}
@@ -195,7 +197,7 @@ func (o *OpenAI) Stream(ctx context.Context, req Request) (Stream, error) {
 	}
 	httpReq.Header.Set("Accept", "text/event-stream")
 	start := time.Now()
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("openai: %w", err)
@@ -270,8 +272,9 @@ func stripThinkTags(s string) string {
 		}
 		_, rest, closed := strings.Cut(after, "</think>")
 		if !closed {
-			// Unterminated reasoning block: drop it entirely.
-			return strings.TrimSpace(after)
+			// Unterminated reasoning (e.g. truncated output): keep the text
+			// before the open tag, drop the reasoning that follows.
+			return strings.TrimSpace(before)
 		}
 		s = before + rest
 	}

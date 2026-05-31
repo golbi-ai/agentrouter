@@ -13,7 +13,8 @@ func TestStripThinkTags(t *testing.T) {
 		{"<think>reasoning</think>answer", "answer"},
 		{"before<think>mid</think>after", "beforeafter"},
 		{"<think>a</think>x<think>b</think>y", "xy"},
-		{"<think>unterminated reasoning", "unterminated reasoning"},
+		{"<think>unterminated reasoning", ""},
+		{"Hello <think>thinking world", "Hello"},
 		{"  <think>r</think>  spaced  ", "spaced"},
 	}
 	for _, c := range cases {

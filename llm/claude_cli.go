@@ -3,64 +3,56 @@ package llm
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
+	"os"
 	"os/exec"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/golbi-ai/decide/internal/claude"
 )
 
 const (
-	cliTimeout  = "5m"
-	cliCacheTTL = 5 * time.Minute
+	cliTimeout = "5m"
+	// cliDefaultSystem is used when a request carries no system prompt and no
+	// cacheable prefix, so the stable --system-prompt-file content is never
+	// empty and the Claude Code default system prompt is always suppressed.
+	cliDefaultSystem = "You are a helpful assistant."
 )
 
 // ClaudeCLI implements Provider by shelling out to the claude CLI via
 // internal/claude (the single subprocess entry point). It is the zero-config
 // default: no API key, just the claude binary installed and authenticated.
 //
-// Caching is content-addressed locally. The claude CLI gives no cache hits
-// on a fresh `claude -p` (its dynamic system preamble differs each run), so
-// the provider keeps a prefix-hash -> session-id map and exploits the CLI's
-// server-side session cache:
+// # Caching and parity
 //
-//   - Complete: on a prefix match it forks the primed session (independent,
-//     concurrency-safe reuse — fan-out batches don't pollute each other);
-//     otherwise it starts a fresh session and records it under its input
-//     prefix so later requests extending that prefix reuse it.
-//   - Stream: on a match it resumes (the conversation advances) and re-keys
-//     the session by input+reply for the next turn.
+// The provider is stateless and caches by content prefix, like the Anthropic
+// and OpenAI providers. The stable prefix (System + all messages except the
+// last) is written to a temp file and passed via --system-prompt-file, which
+// REPLACES the default Claude Code system prompt. Replacing it strips the
+// per-invocation preamble (cwd, git status, env, memory, CLAUDE.md) so the
+// prefix is byte-stable across separate `claude -p` processes — which lets
+// them reuse Anthropic's server-side prompt cache. The varying tail (the last
+// message) goes on stdin. Fan-out callers that share a prefix get cache hits
+// after one warming call, the same prime-then-fan-out contract as the API
+// providers.
 //
-// Cross-request warming (prime once, await, then fan out) is the caller's
-// responsibility; concurrent cold requests sharing a prefix will each miss.
-// MaxTokens has no CLI equivalent and is ignored (model default is used).
+// For API parity and reproducibility every call disables tools, MCP servers,
+// skills, and user-level settings (hooks). MaxTokens has no CLI equivalent
+// and is ignored (model default).
+//
+// Putting the stable prefix in the system prompt means a multi-turn history
+// is rendered as system context rather than discrete turns — a fidelity
+// trade-off acceptable for the zero-config fallback provider; callers needing
+// exact turn structure should use an API provider.
 type ClaudeCLI struct {
 	Model string
-
-	now      func() time.Time // injectable clock for tests
-	mu       sync.Mutex
-	sessions map[string]sessionEntry
 }
 
-type sessionEntry struct {
-	id      string
-	created time.Time
-}
-
-// NewClaudeCLI constructs a ClaudeCLI provider. model may be empty to use
-// the claude CLI default.
+// NewClaudeCLI constructs a ClaudeCLI provider. model may be empty to use the
+// claude CLI default.
 func NewClaudeCLI(model string) *ClaudeCLI {
-	return &ClaudeCLI{
-		Model:    model,
-		now:      time.Now,
-		sessions: map[string]sessionEntry{},
-	}
+	return &ClaudeCLI{Model: model}
 }
 
 func (c *ClaudeCLI) modelName() string {
@@ -70,74 +62,49 @@ func (c *ClaudeCLI) modelName() string {
 	return claude.DefaultModel
 }
 
-func (c *ClaudeCLI) clock() time.Time {
-	if c.now != nil {
-		return c.now()
-	}
-	return time.Now()
-}
+// split separates a request into the stable system-prompt content (System +
+// every message but the last) and the variable tail (the last message). The
+// system content is never empty so the Claude Code default is always replaced.
+func split(req Request) (system, tail string) {
+	n := len(req.Messages)
+	tail = req.Messages[n-1].Content
 
-// lookupSession returns a live (non-expired) session id for key.
-func (c *ClaudeCLI) lookupSession(key string) (string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.sessions[key]
-	if !ok {
-		return "", false
+	system = req.System
+	if prefix := req.Messages[:n-1]; len(prefix) > 0 {
+		if system != "" {
+			system += "\n\n"
+		}
+		system += flatten(prefix)
 	}
-	if c.clock().Sub(e.created) > cliCacheTTL {
-		delete(c.sessions, key)
-		return "", false
+	if system == "" {
+		system = cliDefaultSystem
 	}
-	return e.id, true
-}
-
-func (c *ClaudeCLI) storeSession(key, id string) {
-	if id == "" {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.sessions[key] = sessionEntry{id: id, created: c.clock()}
+	return system, tail
 }
 
 func (c *ClaudeCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("claude cli: request has no messages")
 	}
-	tail := req.Messages[len(req.Messages)-1]
-	lookupKey := hashMessages(req.System, req.Messages[:len(req.Messages)-1])
-
-	if sid, ok := c.lookupSession(lookupKey); ok {
-		// Warm: fork the primed session, send only the variable tail.
-		r, err := claude.RunJSON(claude.Opts{
-			Ctx:          ctx,
-			Prompt:       tail.Content,
-			PromptViaArg: true,
-			SessionID:    sid,
-			ForkSession:  true,
-			Model:        c.modelName(),
-			Timeout:      cliTimeout,
-		})
-		if err != nil {
-			return Response{}, fmt.Errorf("claude cli: %w", err)
-		}
-		return cliResponse(r), nil
+	system, tail := split(req)
+	sysFile, cleanup, err := writeSystemPrompt(system)
+	if err != nil {
+		return Response{}, err
 	}
+	defer cleanup()
 
-	// Cold: fresh session with the full conversation. Key it by the input
-	// prefix so fan-out follow-ups extending it fork this session.
 	r, err := claude.RunJSON(claude.Opts{
-		Ctx:          ctx,
-		Prompt:       flatten(req.Messages),
-		SystemPrompt: req.System,
-		Model:        c.modelName(),
-		Timeout:      cliTimeout,
+		Ctx:                  ctx,
+		Prompt:               tail,
+		SystemPromptFile:     sysFile,
+		Model:                c.modelName(),
+		Timeout:              cliTimeout,
+		StrictMCPConfig:      true,
+		DisableSlashCommands: true,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("claude cli: %w", err)
 	}
-	c.storeSession(hashMessages(req.System, req.Messages), r.SessionID)
 	return cliResponse(r), nil
 }
 
@@ -145,41 +112,50 @@ func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	if len(req.Messages) == 0 {
 		return nil, fmt.Errorf("claude cli: request has no messages")
 	}
-	tail := req.Messages[len(req.Messages)-1]
-	lookupKey := hashMessages(req.System, req.Messages[:len(req.Messages)-1])
+	system, tail := split(req)
+	sysFile, cleanup, err := writeSystemPrompt(system)
+	if err != nil {
+		return nil, err
+	}
 
-	opts := claude.Opts{
+	// Stream uses BuildArgs (not RunJSON), so the batch-policy flags are set
+	// explicitly: programmatic streaming is isolated just like Complete.
+	args := claude.BuildArgs(claude.Opts{
 		Model:                  c.modelName(),
 		OutputFormat:           "stream-json",
 		Verbose:                true,
 		IncludePartialMessages: true,
-		PromptViaArg:           true,
-	}
-	if sid, ok := c.lookupSession(lookupKey); ok {
-		// Resume the conversation (advance it), sending only the new turn.
-		opts.Prompt = tail.Content
-		opts.SessionID = sid
-	} else {
-		opts.Prompt = flatten(req.Messages)
-		opts.SystemPrompt = req.System
-	}
+		SystemPromptFile:       sysFile,
+		IsolateSettings:        true,
+		DisableTools:           true,
+		StrictMCPConfig:        true,
+		DisableSlashCommands:   true,
+	})
 
 	streamCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(streamCtx, "claude", claude.BuildArgs(opts)...)
+	cmd := exec.CommandContext(streamCtx, "claude", args...)
+	cmd.Stdin = strings.NewReader(tail)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
+		cleanup()
 		return nil, fmt.Errorf("claude cli: stdout pipe: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
 		cancel()
+		cleanup()
 		return nil, fmt.Errorf("claude cli: start: %w", err)
 	}
 
 	s := newChanStream(64, func() { cancel(); _ = cmd.Process.Kill() })
 	go func() {
+		defer cleanup()
 		defer func() { _ = cmd.Wait() }()
 		scanner := bufio.NewScanner(stdout)
+		// The CLI's stream-json result event can carry a whole-session JSON
+		// blob, far larger than the per-delta SSE events the API providers
+		// emit, so this buffer is sized generously (256K initial / 4M max)
+		// versus the 64K/1M used in anthropic.go and openai.go.
 		scanner.Buffer(make([]byte, 0, 256*1024), 4*1024*1024)
 
 		last := ""
@@ -192,9 +168,9 @@ func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 			switch ev.Type {
 			case "assistant":
 				full := ev.text()
-				// Assistant events carry accumulated text; emit the
-				// suffix on a clean append, skip backtracks (the result
-				// event provides the authoritative final text).
+				// Assistant events carry accumulated text; emit the suffix on
+				// a clean append and skip backtracks (the result event holds
+				// the authoritative final text).
 				if strings.HasPrefix(full, last) {
 					s.push(full[len(last):])
 				}
@@ -205,10 +181,6 @@ func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 					FinishReason: normalizeFinishReason(ev.StopReason),
 					Stats:        ev.stats(),
 				}
-				// Re-key the advanced session by input+reply so the next
-				// turn (which includes this reply) resumes it.
-				next := append(append([]Message{}, req.Messages...), Message{Role: RoleAssistant, Content: final.Text})
-				c.storeSession(hashMessages(req.System, next), ev.SessionID)
 			}
 		}
 		if err := scanner.Err(); err != nil {
@@ -218,6 +190,28 @@ func (c *ClaudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 		s.finish(final, nil)
 	}()
 	return s, nil
+}
+
+// writeSystemPrompt writes the system-prompt content to a temp file for
+// --system-prompt-file and returns the path plus a cleanup func. The file path
+// is irrelevant to caching (the cache is keyed on content), so a random temp
+// path is fine.
+func writeSystemPrompt(content string) (path string, cleanup func(), err error) {
+	f, err := os.CreateTemp("", "decide-llm-sys-*.txt")
+	if err != nil {
+		return "", func() {}, fmt.Errorf("claude cli: temp system prompt: %w", err)
+	}
+	name := f.Name()
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		os.Remove(name)
+		return "", func() {}, fmt.Errorf("claude cli: write system prompt: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(name)
+		return "", func() {}, fmt.Errorf("claude cli: close system prompt: %w", err)
+	}
+	return name, func() { os.Remove(name) }, nil
 }
 
 // cliResponse maps an internal/claude result to the neutral Response. Stats
@@ -238,22 +232,8 @@ func cliResponse(r claude.RunResult) Response {
 	return resp
 }
 
-// hashMessages content-addresses a (system, messages) prefix.
-func hashMessages(system string, msgs []Message) string {
-	h := sha256.New()
-	io.WriteString(h, system)
-	for _, m := range msgs {
-		h.Write([]byte{0})
-		io.WriteString(h, string(m.Role))
-		h.Write([]byte{0})
-		io.WriteString(h, m.Content)
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// flatten renders a conversation into a single CLI prompt. The common cases
-// (a single message, or a forked/resumed tail) are content-only; multi-turn
-// cold starts get minimal role labels.
+// flatten renders a list of messages into a single text block. A lone message
+// is content-only; multiple messages get minimal role labels.
 func flatten(msgs []Message) string {
 	if len(msgs) == 1 {
 		return msgs[0].Content

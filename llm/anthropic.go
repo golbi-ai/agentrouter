@@ -157,7 +157,7 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 	if err != nil {
 		return Response{}, fmt.Errorf("anthropic: build request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return Response{}, fmt.Errorf("anthropic: %w", err)
 	}
@@ -215,7 +215,7 @@ func (a *Anthropic) Stream(ctx context.Context, req Request) (Stream, error) {
 	}
 	httpReq.Header.Set("Accept", "text/event-stream")
 	start := time.Now()
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("anthropic: %w", err)

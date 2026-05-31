@@ -7,6 +7,10 @@
 // decide-hub module both consume it. The API surface is therefore a
 // committed contract — keep it minimal.
 //
+// v0: the exported surface may still change until decide-hub actually adopts
+// it; the decide/decide-hub coordination model for breaking changes is not yet
+// settled (see decisions/pkg-llm-public-placement.md).
+//
 // # Caching
 //
 // Caching is always on and is a provider responsibility, not a caller
