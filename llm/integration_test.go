@@ -30,11 +30,27 @@ func testCtx(t *testing.T) context.Context {
 	return c
 }
 
+// skipIfRateLimited turns an upstream 429 into a skip. Free models (e.g. on
+// OpenRouter) are shared and frequently rate-limited; that's an environmental
+// condition, not a code defect — the request/auth/parse path is still exercised
+// — so it must not fail CI.
+func skipIfRateLimited(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "429") || strings.Contains(msg, "rate-limit") || strings.Contains(msg, "rate limit") {
+		t.Skipf("provider rate-limited (free tier): %v", err)
+	}
+}
+
 func assertCompletes(t *testing.T, p llm.Provider) {
 	t.Helper()
 	resp, err := p.Complete(testCtx(t), llm.Request{
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
 	})
+	skipIfRateLimited(t, err)
 	if err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
@@ -49,6 +65,7 @@ func assertStreams(t *testing.T, p llm.Provider) {
 	s, err := p.Stream(testCtx(t), llm.Request{
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
 	})
+	skipIfRateLimited(t, err)
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
 	}
@@ -64,6 +81,7 @@ func assertStreams(t *testing.T, p llm.Provider) {
 		}
 	}
 	if err := s.Err(); err != nil {
+		skipIfRateLimited(t, err)
 		t.Fatalf("Stream err: %v", err)
 	}
 	got := buf.String()
@@ -92,7 +110,9 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 	}
 	model := os.Getenv("OPENROUTER_FREE_MODEL")
 	if model == "" {
-		model = "meta-llama/llama-3.3-70b-instruct:free"
+		// openrouter/free auto-selects an available free model, routing around
+		// rate-limited ones.
+		model = "openrouter/free"
 	}
 	p, err := llm.NewOpenAI("https://openrouter.ai/api/v1", key, model)
 	if err != nil {
