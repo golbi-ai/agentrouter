@@ -97,6 +97,47 @@ func TestOpenAIComplete(t *testing.T) {
 	}
 }
 
+func TestOpenAICompleteReasoningFallback(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "content present wins over reasoning fields",
+			body: `{"choices":[{"message":{"content":"pong","reasoning":"thinking about pong","reasoning_content":"more thinking"},"finish_reason":"stop"}]}`,
+			want: "pong",
+		},
+		{
+			name: "empty content falls back to reasoning_content (DeepSeek-native)",
+			body: `{"choices":[{"message":{"content":"","reasoning_content":"pong"},"finish_reason":"stop"}]}`,
+			want: "pong",
+		},
+		{
+			name: "empty content + empty reasoning_content falls back to reasoning (OpenRouter-normalized)",
+			body: `{"choices":[{"message":{"content":"","reasoning":"pong"},"finish_reason":"stop"}]}`,
+			want: "pong",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(c.body))
+			}))
+			defer srv.Close()
+
+			o := &openAI{baseURL: srv.URL, model: "m"}
+			resp, err := o.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
+			if err != nil {
+				t.Fatalf("Complete = %v", err)
+			}
+			if resp.Text != c.want {
+				t.Errorf("Text = %q, want %q", resp.Text, c.want)
+			}
+		})
+	}
+}
+
 func TestOpenAIStream(t *testing.T) {
 	body := `data: {"choices":[{"delta":{"content":"hi"}}]}` + "\n\n" +
 		`data: {"choices":[{"delta":{"content":" there"}}]}` + "\n\n" +

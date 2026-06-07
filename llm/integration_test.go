@@ -30,19 +30,42 @@ func testCtx(t *testing.T) context.Context {
 	return c
 }
 
-// skipIfRateLimited turns an upstream 429 into a skip. Free models (e.g. on
-// OpenRouter) are shared and frequently rate-limited; that's an environmental
-// condition, not a code defect — the request/auth/parse path is still exercised
-// — so it must not fail CI.
-func skipIfRateLimited(t *testing.T, err error) {
-	t.Helper()
+// isRateLimit reports whether err is an upstream rate-limit (HTTP 429). Free
+// models are shared and frequently rate-limited; that's an environmental
+// condition, not a code defect — the request/auth/parse path is still exercised.
+func isRateLimit(err error) bool {
 	if err == nil {
-		return
+		return false
 	}
 	msg := strings.ToLower(err.Error())
-	if strings.Contains(msg, "429") || strings.Contains(msg, "rate-limit") || strings.Contains(msg, "rate limit") {
+	return strings.Contains(msg, "429") || strings.Contains(msg, "rate-limit") || strings.Contains(msg, "rate limit")
+}
+
+// skipIfRateLimited turns an upstream 429 into a skip, so a rate limit on a
+// shared free model never fails CI.
+func skipIfRateLimited(t *testing.T, err error) {
+	t.Helper()
+	if isRateLimit(err) {
 		t.Skipf("provider rate-limited (free tier): %v", err)
 	}
+}
+
+// openRouterFreeModels is a curated list of general-purpose instruct :free
+// models, tried in order with rate-limit fallback by TestIntegrationOpenAICompatible.
+// A curated list is required because OpenRouter's free pool also contains models
+// that don't follow a plain instruction — guard/safety models (e.g.
+// nvidia/nemotron-3.5-content-safety:free returns a "User Safety: safe" verdict)
+// and reasoning models (output in reasoning_content, empty content). The
+// openrouter/free auto-router can route to those and hard-fail the test, while a
+// single pinned model risks consistent 429s — fallback across a curated instruct
+// list avoids both. Override with OPENROUTER_FREE_MODEL to force a single model.
+// The free catalog churns; refresh from OpenRouter /models filtered to :free
+// instruct when entries 404.
+var openRouterFreeModels = []string{
+	"meta-llama/llama-3.3-70b-instruct:free",
+	"qwen/qwen3-next-80b-a3b-instruct:free",
+	"google/gemma-4-31b-it:free",
+	"meta-llama/llama-3.2-3b-instruct:free",
 }
 
 func assertCompletes(t *testing.T, p llm.Provider) {
@@ -108,18 +131,40 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 	if key == "" {
 		t.Skip("OPENROUTER_API_KEY not set")
 	}
-	model := os.Getenv("OPENROUTER_FREE_MODEL")
-	if model == "" {
-		// openrouter/free auto-selects an available free model, routing around
-		// rate-limited ones.
-		model = "openrouter/free"
+
+	models := openRouterFreeModels
+	if m := os.Getenv("OPENROUTER_FREE_MODEL"); m != "" {
+		models = []string{m} // explicit override: a single model, no fallback
 	}
-	p, err := llm.NewOpenAI("https://openrouter.ai/api/v1", key, model)
-	if err != nil {
-		t.Fatal(err)
+
+	// Try each curated instruct model in turn; a 429 rolls to the next. The
+	// first model that responds handles both Complete and Stream. If every model
+	// is rate-limited, skip (environmental, not a code defect).
+	var lastRate error
+	for _, model := range models {
+		p, err := llm.NewOpenAI("https://openrouter.ai/api/v1", key, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := p.Complete(testCtx(t), llm.Request{
+			Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
+		})
+		if isRateLimit(err) {
+			lastRate = err
+			t.Logf("model %s rate-limited, trying next", model)
+			continue
+		}
+		if err != nil {
+			t.Fatalf("Complete [%s]: %v", model, err)
+		}
+		if !strings.Contains(strings.ToLower(resp.Text), "pong") {
+			t.Errorf("Complete [%s] text = %q, want it to contain 'pong'", model, resp.Text)
+		}
+		t.Logf("Complete ok [%s]: %q stats=%+v", model, resp.Text, resp.Stats)
+		assertStreams(t, p)
+		return
 	}
-	assertCompletes(t, p)
-	assertStreams(t, p)
+	t.Skipf("all curated free models rate-limited (free tier): %v", lastRate)
 }
 
 func TestIntegrationAnthropic(t *testing.T) {

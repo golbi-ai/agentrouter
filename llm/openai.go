@@ -186,7 +186,9 @@ func (o *openAI) Complete(ctx context.Context, req Request) (Response, error) {
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+				Reasoning        string `json:"reasoning"`
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
@@ -204,7 +206,21 @@ func (o *openAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(parsed.Choices) == 0 {
 		return Response{}, fmt.Errorf("openai: no choices in response")
 	}
-	text := parsed.Choices[0].Message.Content
+	msg := parsed.Choices[0].Message
+	// Reasoning models (e.g. DeepSeek R1) sometimes return an empty `content`
+	// with their output in `reasoning_content` (DeepSeek-native) or `reasoning`
+	// (OpenRouter-normalized). Fall back so that output isn't silently dropped —
+	// Stream already surfaces it via content deltas, so Complete should too.
+	// FinishReason is unaffected (it reflects the provider's report regardless
+	// of which field carried the text).
+	text := msg.Content
+	if text == "" {
+		if msg.ReasoningContent != "" {
+			text = msg.ReasoningContent
+		} else {
+			text = msg.Reasoning
+		}
+	}
 	if o.stripThinkTags {
 		text = stripThinkTags(text)
 	}
