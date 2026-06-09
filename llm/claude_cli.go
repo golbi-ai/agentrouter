@@ -49,17 +49,11 @@ type claudeCLI struct {
 var _ Provider = (*claudeCLI)(nil)
 
 // NewClaudeCLI returns the zero-config Claude CLI provider (no API key, just the
-// claude binary installed and authenticated). model may be empty to use the
-// claude CLI default.
+// claude binary installed and authenticated). model may be empty to defer to
+// internal/claude's resolution: the DECIDE_MODEL env var when set, else
+// claude.DefaultModel.
 func NewClaudeCLI(model string) Provider {
 	return &claudeCLI{model: model}
-}
-
-func (c *claudeCLI) modelName() string {
-	if c.model != "" {
-		return c.model
-	}
-	return claude.DefaultModel
 }
 
 // split separates a request into the stable system-prompt content (System +
@@ -100,7 +94,7 @@ func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 		Ctx:                  ctx,
 		Prompt:               tail,
 		SystemPromptFile:     sysFile,
-		Model:                c.modelName(),
+		Model:                c.model,
 		IsolateSettings:      true,
 		DisableTools:         true,
 		StrictMCPConfig:      true,
@@ -125,7 +119,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	// Stream uses BuildArgs (not RunJSON), so the batch-policy flags are set
 	// explicitly: programmatic streaming is isolated just like Complete.
 	args := claude.BuildArgs(claude.Opts{
-		Model:                  c.modelName(),
+		Model:                  c.model,
 		OutputFormat:           "stream-json",
 		Verbose:                true,
 		IncludePartialMessages: true,
