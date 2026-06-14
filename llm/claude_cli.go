@@ -132,7 +132,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "claude", args...)
-	cmd.Env = claude.ClaudeEnv()
+	cmd.Env = claude.SanitizedEnviron()
 	cmd.Stdin = strings.NewReader(tail)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
