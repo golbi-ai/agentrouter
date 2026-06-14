@@ -12,6 +12,7 @@ package llm_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -83,11 +84,9 @@ func assertCompletes(t *testing.T, p llm.Provider) {
 	t.Logf("Complete ok: %q stats=%+v", resp.Text, resp.Stats)
 }
 
-func assertStreams(t *testing.T, p llm.Provider) {
+func assertStreams(t *testing.T, p llm.Provider, req llm.Request) {
 	t.Helper()
-	s, err := p.Stream(testCtx(t), llm.Request{
-		Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
-	})
+	s, err := p.Stream(testCtx(t), req)
 	skipIfRateLimited(t, err)
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
@@ -122,8 +121,9 @@ func TestIntegrationClaudeCLI(t *testing.T) {
 		t.Skip("claude binary not in PATH")
 	}
 	p := llm.NewClaudeCLI("")
+	req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}}}
 	assertCompletes(t, p)
-	assertStreams(t, p)
+	assertStreams(t, p, req)
 }
 
 func TestIntegrationOpenAICompatible(t *testing.T) {
@@ -137,6 +137,14 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 		models = []string{m} // explicit override: a single model, no fallback
 	}
 
+	// Use an explicit bounded MaxTokens so free-model output caps never
+	// truncate the short "pong" response. 50 tokens is ~40 words — far more
+	// than a single-word reply needs.
+	req := llm.Request{
+		Messages:  []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
+		MaxTokens: 50,
+	}
+
 	// Try each curated instruct model in turn; a 429 rolls to the next. The
 	// first model that responds handles both Complete and Stream. If every model
 	// is rate-limited, skip (environmental, not a code defect).
@@ -146,9 +154,7 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := p.Complete(testCtx(t), llm.Request{
-			Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}},
-		})
+		resp, err := p.Complete(testCtx(t), req)
 		if isRateLimit(err) {
 			lastRate = err
 			t.Logf("model %s rate-limited, trying next", model)
@@ -157,14 +163,22 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Complete [%s]: %v", model, err)
 		}
+		// Truncation on a free model is an environmental condition (the model
+		// provider's internal output cap), not a code defect — roll to the next
+		// model, matching the rate-limit fallback pattern.
+		if resp.FinishReason == "length" && !strings.Contains(strings.ToLower(resp.Text), "pong") {
+			lastRate = fmt.Errorf("model %s truncated before 'pong' (finish_reason=%q)", model, resp.FinishReason)
+			t.Logf("model %s output truncated, trying next", model)
+			continue
+		}
 		if !strings.Contains(strings.ToLower(resp.Text), "pong") {
 			t.Errorf("Complete [%s] text = %q, want it to contain 'pong'", model, resp.Text)
 		}
-		t.Logf("Complete ok [%s]: %q stats=%+v", model, resp.Text, resp.Stats)
-		assertStreams(t, p)
+		t.Logf("Complete ok [%s]: %q stats=%+v finish_reason=%q", model, resp.Text, resp.Stats, resp.FinishReason)
+		assertStreams(t, p, req)
 		return
 	}
-	t.Skipf("all curated free models rate-limited (free tier): %v", lastRate)
+	t.Skipf("all curated free models rate-limited or truncated (free tier): %v", lastRate)
 }
 
 func TestIntegrationAnthropic(t *testing.T) {
@@ -181,5 +195,6 @@ func TestIntegrationAnthropic(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCompletes(t, p)
-	assertStreams(t, p)
+	req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}}}
+	assertStreams(t, p, req)
 }
