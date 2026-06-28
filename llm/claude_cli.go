@@ -8,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"github.com/golbi-ai/decide/internal/claude"
 )
 
 // cliDefaultSystem is used when a request carries no system prompt and no
@@ -17,9 +15,10 @@ import (
 // and the Claude Code default system prompt is always suppressed.
 const cliDefaultSystem = "You are a helpful assistant."
 
-// claudeCLI implements Provider by shelling out to the claude CLI via
-// internal/claude (the single subprocess entry point). It is the zero-config
-// default: no API key, just the claude binary installed and authenticated.
+// claudeCLI implements Provider by shelling out to the claude CLI through this
+// package's RunJSON/BuildArgs (the single subprocess entry point). It is the
+// zero-config default: no API key, just the claude binary installed and
+// authenticated.
 //
 // # Caching and parity
 //
@@ -50,8 +49,8 @@ var _ Provider = (*claudeCLI)(nil)
 
 // NewClaudeCLI returns the zero-config Claude CLI provider (no API key, just the
 // claude binary installed and authenticated). model may be empty to defer to
-// internal/claude's resolution: the DECIDE_MODEL env var when set, else
-// claude.DefaultModel.
+// the package's resolution: the DECIDE_MODEL env var when set, else
+// DefaultModel.
 func NewClaudeCLI(model string) Provider {
 	return &claudeCLI{model: model}
 }
@@ -90,7 +89,7 @@ func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 	// IsolateSettings and DisableTools are also forced by RunJSON's batch
 	// policy; set explicitly here so Complete and Stream read identically.
 	// No Timeout: cancellation is the caller's context, like the API providers.
-	r, err := claude.RunJSON(claude.Opts{
+	r, err := RunJSON(Opts{
 		Ctx:                  ctx,
 		Prompt:               tail,
 		SystemPromptFile:     sysFile,
@@ -118,7 +117,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 
 	// Stream uses BuildArgs (not RunJSON), so the batch-policy flags are set
 	// explicitly: programmatic streaming is isolated just like Complete.
-	args := claude.BuildArgs(claude.Opts{
+	args := BuildArgs(Opts{
 		Model:                  c.model,
 		OutputFormat:           "stream-json",
 		Verbose:                true,
@@ -132,7 +131,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "claude", args...)
-	cmd.Env = claude.ClaudeEnv()
+	cmd.Env = ClaudeEnv()
 	cmd.Stdin = strings.NewReader(tail)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -214,10 +213,10 @@ func writeSystemPrompt(content string) (path string, cleanup func(), err error) 
 	return name, func() { os.Remove(name) }, nil
 }
 
-// cliResponse maps an internal/claude result to the neutral Response. Stats
-// (including the modelUsage-summed token counts) come straight from
-// internal/claude, so the canonical summing rules are inherited.
-func cliResponse(r claude.RunResult) Response {
+// cliResponse maps a claude-CLI RunResult to the neutral Response. Stats
+// (including the modelUsage-summed token counts) come straight from RunJSON,
+// so the canonical summing rules are inherited.
+func cliResponse(r RunResult) Response {
 	resp := Response{Text: r.Text}
 	if r.Stats != nil {
 		resp.Stats = &Stats{
