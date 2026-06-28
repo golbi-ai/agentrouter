@@ -1,7 +1,8 @@
 // Package llm is a model-agnostic provider abstraction for LLM completions
 // and streaming, with implementations for the Claude CLI, the Anthropic
-// Messages API, and OpenAI-compatible Chat Completions endpoints (OpenAI,
-// Ollama, OpenRouter, DeepSeek, vLLM, ...).
+// Messages API, OpenAI-compatible Chat Completions endpoints (OpenAI,
+// Ollama, OpenRouter, DeepSeek, vLLM, ...), and the Gemini Generate
+// Content API.
 //
 // It is a public, shared package: decide's own commands and the separate
 // decide-hub module both consume it. The API surface is therefore a committed
@@ -14,8 +15,9 @@
 // # Construction
 //
 // Each provider has its own constructor returning the Provider interface:
-// NewClaudeCLI, NewAnthropic, NewOpenAI. The concrete types are unexported, so
-// callers depend only on Provider (or the narrower Completer / Streamer).
+// NewClaudeCLI, NewAnthropic, NewOpenAI, NewGemini. The concrete types are
+// unexported, so callers depend only on Provider (or the narrower Completer /
+// Streamer).
 //
 // # Caching
 //
@@ -27,6 +29,8 @@
 //     it caches up to the last block and moves the breakpoint forward as the
 //     conversation grows.
 //   - OpenAI-compatible endpoints cache prefixes automatically.
+//   - Gemini does not support transparent prefix caching; its context-caching
+//     API requires explicit lifecycle management.
 //   - ClaudeCLI writes the stable prefix to a temp file and passes it via
 //     --system-prompt-file (a byte-stable system prompt), so separate
 //     `claude -p` processes reuse the server-side prompt cache; the final

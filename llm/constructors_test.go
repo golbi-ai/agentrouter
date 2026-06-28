@@ -46,3 +46,16 @@ func TestNewOpenAI(t *testing.T) {
 		t.Errorf("options not applied: %+v", o)
 	}
 }
+
+func TestNewGemini(t *testing.T) {
+	if _, err := NewGemini("", "m"); err == nil {
+		t.Error("NewGemini without api key = nil error, want error")
+	}
+	if _, err := NewGemini("k", ""); err == nil {
+		t.Error("NewGemini without model = nil error, want error")
+	}
+	p, err := NewGemini("k", "gemini-2.0-flash")
+	if err != nil || p == nil {
+		t.Fatalf("NewGemini = (%v, %v), want provider", p, err)
+	}
+}
