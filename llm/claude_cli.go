@@ -45,7 +45,10 @@ type claudeCLI struct {
 	model string
 }
 
-var _ Provider = (*claudeCLI)(nil)
+var (
+	_ Provider = (*claudeCLI)(nil)
+	_ Runner   = (*claudeCLI)(nil)
+)
 
 // NewClaudeCLI returns the zero-config Claude CLI provider (no API key, just the
 // claude binary installed and authenticated). model may be empty to defer to
@@ -73,6 +76,13 @@ func split(req Request) (system, tail string) {
 		system = cliDefaultSystem
 	}
 	return system, tail
+}
+
+// Run implements Runner by delegating to ClaudeAgentRunner. Multi-turn tool-use
+// is a third surface in pkg/llm alongside Completer and Streamer; the claude CLI
+// provider supports it because it is an agent CLI — HTTP-only providers do not.
+func (c *claudeCLI) Run(opts AgentOpts) (*AgentResult, error) {
+	return (ClaudeAgentRunner{}).Run(opts)
 }
 
 func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error) {
