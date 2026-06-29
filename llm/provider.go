@@ -133,9 +133,9 @@ type Stream interface {
 // "" means the provider reported no reason.
 func normalizeFinishReason(raw string) string {
 	switch raw {
-	case "stop", "end_turn", "stop_sequence":
+	case "stop", "end_turn", "stop_sequence", "STOP":
 		return "stop"
-	case "length", "max_tokens":
+	case "length", "max_tokens", "MAX_TOKENS":
 		return "length"
 	default:
 		return raw
