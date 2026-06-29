@@ -198,3 +198,21 @@ func TestIntegrationAnthropic(t *testing.T) {
 	req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}}}
 	assertStreams(t, p, req)
 }
+
+func TestIntegrationGemini(t *testing.T) {
+	key := os.Getenv("DECIDE_GEMINI_API_KEY")
+	if key == "" {
+		t.Skip("DECIDE_GEMINI_API_KEY not set")
+	}
+	model := os.Getenv("DECIDE_GEMINI_MODEL")
+	if model == "" {
+		model = "gemini-2.0-flash"
+	}
+	p, err := llm.NewGemini(key, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCompletes(t, p)
+	req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: pingPrompt}}}
+	assertStreams(t, p, req)
+}
