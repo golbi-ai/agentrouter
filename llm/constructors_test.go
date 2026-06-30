@@ -59,3 +59,12 @@ func TestNewGemini(t *testing.T) {
 		t.Fatalf("NewGemini = (%v, %v), want provider", p, err)
 	}
 }
+
+func TestNewAgyCLI(t *testing.T) {
+	if NewAgyCLI("") == nil {
+		t.Fatal("NewAgyCLI() returned nil")
+	}
+	if NewAgyCLI("gemini-2.5-pro") == nil {
+		t.Fatal("NewAgyCLI(model) returned nil")
+	}
+}
