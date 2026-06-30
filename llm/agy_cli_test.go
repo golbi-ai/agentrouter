@@ -26,8 +26,8 @@ func TestAgyBuildArgs_DefaultModel(t *testing.T) {
 	a := &agyCLI{model: ""}
 	args := a.buildArgs("test")
 	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "--model "+agyDefaultModel) {
-		t.Errorf("default model not applied; got: %s", joined)
+	if strings.Contains(joined, "--model") {
+		t.Errorf("--model unexpectedly present when no model set; got: %s", joined)
 	}
 }
 

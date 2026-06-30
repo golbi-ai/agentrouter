@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-const agyDefaultModel = "gemini-2.5-flash"
-
 // agyConfigEnv lists environment variables the agy CLI reads for API
 // authentication that must not leak from the caller.
 var agyConfigEnv = []string{
@@ -64,14 +62,17 @@ var (
 )
 
 // NewAgyCLI returns an Antigravity CLI provider. model may be empty to defer
-// to the package's resolution: the DECIDE_MODEL env var when set, else
-// agyDefaultModel (gemini-2.5-flash).
+// to the DECIDE_MODEL env var; if both are empty, --model is omitted and agy
+// uses its own configured default.
 func NewAgyCLI(model string) Provider {
 	return &agyCLI{model: model}
 }
 
 func (a *agyCLI) resolveModel() string {
-	return ResolveModelWithDefault(a.model, agyDefaultModel)
+	if a.model != "" {
+		return a.model
+	}
+	return os.Getenv(EnvModel)
 }
 
 // agyPrompt merges a Request into a single prompt string for --print.
@@ -99,8 +100,10 @@ func agyPrompt(req Request) string {
 func (a *agyCLI) buildArgs(prompt string) []string {
 	args := []string{
 		"--print", prompt,
-		"--model", a.resolveModel(),
 		"--dangerously-skip-permissions",
+	}
+	if m := a.resolveModel(); m != "" {
+		args = append(args, "--model", m)
 	}
 	return args
 }
@@ -194,8 +197,10 @@ func (a *agyCLI) Run(opts AgentOpts) (*AgentResult, error) {
 
 	args := []string{
 		"--print", prompt,
-		"--model", a.resolveModel(),
 		"--dangerously-skip-permissions",
+	}
+	if m := a.resolveModel(); m != "" {
+		args = append(args, "--model", m)
 	}
 	if opts.Cwd != "" {
 		args = append(args, "--add-dir", opts.Cwd)
