@@ -253,7 +253,7 @@ type Opts struct {
 // claude settings (including interactive-session hooks) are not loaded
 // into the subprocess. See Opts.IsolateSettings.
 func Run(opts Opts) (string, error) {
-	result, err := runRaw(applyBatchPolicy(opts))
+	result, err := runRawWithRetry(applyBatchPolicy(opts))
 	if err != nil {
 		return "", err
 	}
@@ -265,7 +265,7 @@ func Run(opts Opts) (string, error) {
 // to "json" and IsolateSettings = true regardless of what the caller set.
 func RunJSON(opts Opts) (RunResult, error) {
 	opts.OutputFormat = "json"
-	return runRaw(applyBatchPolicy(opts))
+	return runRawWithRetry(applyBatchPolicy(opts))
 }
 
 // applyBatchPolicy enforces invariants shared by all batch entry points
@@ -297,14 +297,21 @@ func runRaw(opts Opts) (RunResult, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	if err := cmd.Run(); err != nil {
+	// Start under the spawn gate (claude_resilience.go), then wait. The
+	// combined error funnel keeps the pre-split semantics: a Start failure
+	// and a non-zero exit surface through the same branches below.
+	runErr := startClaudeGated(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
+	if runErr != nil {
 		if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {
 			if opts.Timeout != "" {
 				return RunResult{}, fmt.Errorf("claude timed out after %s", opts.Timeout)
 			}
 			return RunResult{}, fmt.Errorf("claude timed out")
 		}
-		return RunResult{}, cliExitError(err, stdout.Bytes(), stderr.Bytes())
+		return RunResult{}, cliExitError(runErr, stdout.Bytes(), stderr.Bytes())
 	}
 
 	if opts.OutputFormat == "json" {

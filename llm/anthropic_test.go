@@ -79,6 +79,7 @@ func TestAnthropicComplete(t *testing.T) {
 }
 
 func TestAnthropicCompleteHTTPError(t *testing.T) {
+	shrinkRetryDelays(t) // 429 now retries (bounded) before surfacing
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		w.Write([]byte(`{"error":{"type":"rate_limit","message":"slow down"}}`))

@@ -80,6 +80,7 @@ func TestGeminiComplete(t *testing.T) {
 }
 
 func TestGeminiCompleteHTTPError(t *testing.T) {
+	shrinkRetryDelays(t) // 429 now retries (bounded) before surfacing
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		w.Write([]byte(`{"error":{"code":429,"message":"Rate limit exceeded"}}`))
