@@ -151,7 +151,7 @@ func (ClaudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 
-	if err := cmd.Start(); err != nil {
+	if err := startClaudeGated(cmd); err != nil {
 		return nil, fmt.Errorf("start claude: %w", err)
 	}
 

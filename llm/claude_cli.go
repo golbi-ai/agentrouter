@@ -149,7 +149,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 		cleanup()
 		return nil, fmt.Errorf("claude cli: stdout pipe: %w", err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startClaudeGated(cmd); err != nil {
 		cancel()
 		cleanup()
 		return nil, fmt.Errorf("claude cli: start: %w", err)

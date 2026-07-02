@@ -154,7 +154,7 @@ func (g *gemini) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("gemini: build request: %w", err)
 	}
-	resp, err := httpClient.Do(httpReq)
+	resp, err := doWithRetry("gemini", httpReq)
 	if err != nil {
 		return Response{}, fmt.Errorf("gemini: %w", err)
 	}
@@ -202,7 +202,7 @@ func (g *gemini) Stream(ctx context.Context, req Request) (Stream, error) {
 	}
 	httpReq.Header.Set("Accept", "text/event-stream")
 	start := time.Now()
-	resp, err := httpClient.Do(httpReq)
+	resp, err := doWithRetry("gemini", httpReq)
 	if err != nil {
 		cancel()
 		return nil, fmt.Errorf("gemini: %w", err)
