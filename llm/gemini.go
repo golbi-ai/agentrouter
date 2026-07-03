@@ -15,9 +15,12 @@ import (
 const defaultGeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 // gemini implements Provider against the Generative Language API
-// (generativelanguage.googleapis.com) for Gemini models. Caching is
-// unsupported: the API's context-caching requires explicit cache lifecycle
-// management and does not fit the always-on transparent model.
+// (generativelanguage.googleapis.com) for Gemini models. Caching is implicit
+// and server-side: Gemini 2.5+ models apply zero-config prefix caching to
+// requests sharing a common prefix (subject to per-model minimum token
+// thresholds), so the provider sends no caching directives. Cache hits are
+// reported via usageMetadata.cachedContentTokenCount and surfaced as
+// Stats.CacheReadInputTokens.
 type gemini struct {
 	apiKey  string
 	baseURL string
@@ -115,9 +118,10 @@ func (g *gemini) httpRequest(ctx context.Context, url string, body []byte) (*htt
 }
 
 type geminiUsageMetadata struct {
-	PromptTokenCount     int `json:"promptTokenCount"`
-	CandidatesTokenCount int `json:"candidatesTokenCount"`
-	TotalTokenCount      int `json:"totalTokenCount"`
+	PromptTokenCount        int `json:"promptTokenCount"`
+	CandidatesTokenCount    int `json:"candidatesTokenCount"`
+	TotalTokenCount         int `json:"totalTokenCount"`
+	CachedContentTokenCount int `json:"cachedContentTokenCount"`
 }
 
 func (u *geminiUsageMetadata) stats(durationMS int) *Stats {
@@ -127,6 +131,9 @@ func (u *geminiUsageMetadata) stats(durationMS int) *Stats {
 	}
 	s.InputTokens = u.PromptTokenCount
 	s.OutputTokens = u.CandidatesTokenCount
+	// cachedContentTokenCount is a subset of promptTokenCount; reported
+	// without subtraction, like the OpenAI-compatible cached_tokens mapping.
+	s.CacheReadInputTokens = u.CachedContentTokenCount
 	return s
 }
 

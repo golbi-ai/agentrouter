@@ -266,7 +266,7 @@ func TestIntegrationGemini(t *testing.T) {
 	}
 	model := os.Getenv("DECIDE_GEMINI_MODEL")
 	if model == "" {
-		model = "gemini-2.0-flash"
+		model = "gemini-3.1-flash-lite"
 	}
 	p, err := llm.NewGemini(key, model)
 	if err != nil {
