@@ -32,8 +32,9 @@
 //     it caches up to the last block and moves the breakpoint forward as the
 //     conversation grows.
 //   - OpenAI-compatible endpoints cache prefixes automatically.
-//   - Gemini does not support transparent prefix caching; its context-caching
-//     API requires explicit lifecycle management.
+//   - Gemini applies implicit (zero-config, server-side) prefix caching on
+//     Gemini 2.5+ models; the provider sends no caching directives and
+//     reports hits via Stats.CacheReadInputTokens.
 //   - ClaudeCLI writes the stable prefix to a temp file and passes it via
 //     --system-prompt-file (a byte-stable system prompt), so separate
 //     `claude -p` processes reuse the server-side prompt cache; the final

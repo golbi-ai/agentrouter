@@ -59,7 +59,7 @@ func TestGeminiComplete(t *testing.T) {
 		if r.Header.Get("x-goog-api-key") != "test-key" {
 			t.Errorf("api key header = %q", r.Header.Get("x-goog-api-key"))
 		}
-		w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}}`))
+		w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10,"cachedContentTokenCount":4}}`))
 	}))
 	defer srv.Close()
 
@@ -76,6 +76,11 @@ func TestGeminiComplete(t *testing.T) {
 	}
 	if resp.Stats == nil || resp.Stats.InputTokens != 7 || resp.Stats.OutputTokens != 3 {
 		t.Errorf("Stats = %+v", resp.Stats)
+	}
+	// Implicit-cache hits are a subset of promptTokenCount, reported without
+	// subtraction (the OpenAI-compatible convention).
+	if resp.Stats != nil && resp.Stats.CacheReadInputTokens != 4 {
+		t.Errorf("CacheReadInputTokens = %d, want 4", resp.Stats.CacheReadInputTokens)
 	}
 }
 
@@ -96,7 +101,7 @@ func TestGeminiCompleteHTTPError(t *testing.T) {
 func TestGeminiStream(t *testing.T) {
 	body := `data: {"candidates":[{"content":{"parts":[{"text":"hel"}],"role":"model"}}],"usageMetadata":{"promptTokenCount":5}}
 data: {"candidates":[{"content":{"parts":[{"text":"lo"}],"role":"model"}}]}
-data: {"candidates":[{"content":{"parts":[{"text":" world"}],"role":"model"},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8}}
+data: {"candidates":[{"content":{"parts":[{"text":" world"}],"role":"model"},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8,"cachedContentTokenCount":2}}
 `
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +133,9 @@ data: {"candidates":[{"content":{"parts":[{"text":" world"}],"role":"model"},"fi
 	}
 	if r.Stats == nil || r.Stats.InputTokens != 5 || r.Stats.OutputTokens != 3 {
 		t.Errorf("Stats = %+v", r.Stats)
+	}
+	if r.Stats != nil && r.Stats.CacheReadInputTokens != 2 {
+		t.Errorf("CacheReadInputTokens = %d, want 2", r.Stats.CacheReadInputTokens)
 	}
 }
 
