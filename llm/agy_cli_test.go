@@ -34,22 +34,19 @@ func TestAgyBuildArgs_DefaultModel(t *testing.T) {
 func TestAgyBuildArgs_EnvModelOverride(t *testing.T) {
 	t.Setenv(EnvModel, "gemini-2.5-pro")
 	a := &agyCLI{model: ""}
-	args := a.buildArgs("test")
-	joined := strings.Join(args, " ")
+	joined := strings.Join(a.buildArgs("test"), " ")
 	if !strings.Contains(joined, "--model gemini-2.5-pro") {
 		t.Errorf("env-var model not applied; got: %s", joined)
 	}
 
-	args = a.buildArgs("test")
 	a.model = "explicit-model"
-	args = a.buildArgs("test")
-	joined = strings.Join(args, " ")
+	joined = strings.Join(a.buildArgs("test"), " ")
 	if !strings.Contains(joined, "--model explicit-model") {
 		t.Errorf("explicit model should beat env var; got: %s", joined)
 	}
 }
 
-func TestAgyPrompt(t *testing.T) {
+func TestFlattenRequest(t *testing.T) {
 	req := Request{
 		System: "You are helpful.",
 		Messages: []Message{
@@ -58,7 +55,7 @@ func TestAgyPrompt(t *testing.T) {
 			{Role: RoleUser, Content: "how are you"},
 		},
 	}
-	prompt := agyPrompt(req)
+	prompt := flattenRequest(req)
 	if !strings.Contains(prompt, "You are helpful.") {
 		t.Error("system not in prompt")
 	}
@@ -70,14 +67,23 @@ func TestAgyPrompt(t *testing.T) {
 	}
 }
 
-func TestAgyPrompt_SystemOnly(t *testing.T) {
+func TestFlattenRequest_SystemOnly(t *testing.T) {
 	req := Request{
 		System:   "sys",
 		Messages: []Message{{Role: RoleUser, Content: "q"}},
 	}
-	prompt := agyPrompt(req)
+	prompt := flattenRequest(req)
 	if !strings.HasPrefix(prompt, "sys\n\nUser: q") {
 		t.Errorf("unexpected prompt: %q", prompt)
+	}
+}
+
+func TestCombinePrompts(t *testing.T) {
+	if got := combinePrompts("sys", "user"); got != "sys\n\nuser" {
+		t.Errorf("combinePrompts with system = %q", got)
+	}
+	if got := combinePrompts("", "user"); got != "user" {
+		t.Errorf("combinePrompts without system = %q", got)
 	}
 }
 

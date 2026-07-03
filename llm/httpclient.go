@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// httpClient is the shared client for the Anthropic and OpenAI providers. It
-// bounds connection setup (dial, TLS handshake, waiting for response headers)
+// httpClient is the shared client for all HTTP providers (Anthropic, OpenAI,
+// Gemini). It bounds connection setup (dial, TLS handshake, response headers)
 // so a wedged socket can't hang a caller who forgot to set a context deadline
 // — but it deliberately sets NO Client.Timeout: that covers the whole body
 // read and would truncate long streaming (SSE) responses. Per-request

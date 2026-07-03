@@ -1,0 +1,113 @@
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+// Shared plumbing for agent-CLI subprocess adapters (claude, agy, and the
+// other agent CLIs). Each adapter owns its binary name, flag vocabulary,
+// env-strip list, and output parsing; these helpers hold the invocation
+// scaffolding that is identical across adapters so it cannot drift per
+// adapter. All helpers are unexported: they are implementation detail, not
+// part of the package's committed public surface.
+
+// stripEnv returns a copy of os.Environ() with the named variables removed,
+// so a CLI subprocess authenticates and routes only via its own stored
+// credentials, never the caller's ambient environment. Adapters pass their
+// vendor's routing/auth variables as a set (claude-subprocess-env-isolation).
+func stripEnv(strip []string) []string {
+	env := os.Environ()
+	return slices.DeleteFunc(env, func(kv string) bool {
+		key, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(strip, key)
+	})
+}
+
+// flattenRequest merges a Request into a single prompt string for CLIs with
+// no native system-prompt or conversation channel: the system text first,
+// then each turn prefixed with its role label.
+func flattenRequest(req Request) string {
+	var b strings.Builder
+	if req.System != "" {
+		b.WriteString(req.System)
+		b.WriteString("\n\n")
+	}
+	for i, m := range req.Messages {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		switch m.Role {
+		case RoleAssistant:
+			b.WriteString("Assistant: ")
+		case RoleUser:
+			b.WriteString("User: ")
+		}
+		b.WriteString(m.Content)
+	}
+	return b.String()
+}
+
+// combinePrompts joins an optional system prompt and the user prompt for
+// single-shot agent runs on CLIs with no --append-system-prompt analogue.
+func combinePrompts(system, user string) string {
+	if system == "" {
+		return user
+	}
+	return system + "\n\n" + user
+}
+
+// runSingleShot runs a fully-wired command to completion and returns its
+// trimmed stdout. ctx (which must be the context the command was created
+// with, or nil) shapes a deadline expiry into "<name>: timed out"; other
+// failures append trimmed stderr. name prefixes all errors, e.g. "agy cli".
+func runSingleShot(name string, ctx context.Context, cmd *exec.Cmd) (string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx != nil && ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("%s: timed out", name)
+		}
+		return "", fmt.Errorf("%s: %w (stderr: %s)", name, err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// startLineStream starts an already-wired command and returns a Stream that
+// yields each stdout line as an appended chunk — the pseudo-streaming shape
+// for CLIs with no incremental output format. cancel must tear down the
+// command's context; Close cancels and kills the subprocess.
+func startLineStream(name string, cmd *exec.Cmd, cancel context.CancelFunc) (Stream, error) {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("%s: stdout pipe: %w", name, err)
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("%s: start: %w", name, err)
+	}
+
+	s := newChanStream(64, func() { cancel(); _ = cmd.Process.Kill() })
+	go func() {
+		defer func() { _ = cmd.Wait() }()
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		for scanner.Scan() {
+			s.push(scanner.Text() + "\n")
+		}
+		if err := scanner.Err(); err != nil {
+			s.finish(Response{}, fmt.Errorf("%s: read stream: %w", name, err))
+			return
+		}
+		s.finish(Response{}, nil)
+	}()
+	return s, nil
+}

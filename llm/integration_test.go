@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,65 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 		return
 	}
 	t.Skipf("all curated free models rate-limited or truncated (free tier): %v", lastRate)
+}
+
+// TestIntegrationOpencode exercises the opencode adapter end-to-end in its
+// bridge configuration (opencode driven by an OpenRouter key), covering the
+// batch Complete path and the agentic Run path including a real file edit.
+// Preconditions: opencode on PATH and OPENROUTER_API_KEY set. Deepseek v4
+// flash is the default model (cheap, not free); override with
+// DECIDE_OPENCODE_MODEL.
+func TestIntegrationOpencode(t *testing.T) {
+	if _, err := exec.LookPath("opencode"); err != nil {
+		t.Skip("opencode binary not in PATH")
+	}
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if key == "" {
+		t.Skip("OPENROUTER_API_KEY not set (bridge key; no local opencode auth assumed)")
+	}
+	model := os.Getenv("DECIDE_OPENCODE_MODEL")
+	if model == "" {
+		model = "openrouter/deepseek/deepseek-v4-flash"
+	}
+	p := llm.NewOpencodeCLI(model, llm.WithOpencodeBridgeKey("OPENROUTER_API_KEY", key))
+	assertCompletes(t, p)
+
+	r, ok := p.(llm.Runner)
+	if !ok {
+		t.Fatal("opencode provider does not implement llm.Runner")
+	}
+	dir := t.TempDir()
+	res, err := r.Run(llm.AgentOpts{
+		Ctx:             testCtx(t),
+		Cwd:             dir,
+		SystemPrompt:    "You are a precise coding agent. Do exactly what is asked, nothing more.",
+		UserPrompt:      "Create a file named marker.txt in the current directory containing exactly the word: flamingo. Then reply with only: done",
+		SkipPermissions: true,
+		ProgressWriter:  os.Stderr,
+	})
+	skipIfRateLimited(t, err)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	b, readErr := os.ReadFile(filepath.Join(dir, "marker.txt"))
+	if readErr != nil {
+		t.Fatalf("agent did not create marker.txt (FinalMessage=%q): %v", res.FinalMessage, readErr)
+	}
+	if !strings.Contains(strings.ToLower(string(b)), "flamingo") {
+		t.Errorf("marker.txt = %q, want flamingo", string(b))
+	}
+	if res.SessionID == "" {
+		t.Error("Run returned no SessionID")
+	}
+	if res.Stats == nil {
+		t.Error("Run returned no Stats (opencode reports per-step tokens/cost)")
+	} else if res.Stats.NumTurns == 0 || res.Stats.TotalCostUSD == 0 {
+		t.Errorf("Stats look empty: %+v", res.Stats)
+	}
+	if len(res.ToolCalls) == 0 {
+		t.Error("Run reported no ToolCalls despite a file write")
+	}
+	t.Logf("Run ok: final=%q tools=%d stats=%+v", res.FinalMessage, len(res.ToolCalls), res.Stats)
 }
 
 func TestIntegrationAnthropic(t *testing.T) {
