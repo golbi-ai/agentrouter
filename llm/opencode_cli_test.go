@@ -55,6 +55,25 @@ func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
 	}
 }
 
+// TestOpencodeBatchArgs_CwdPinsWorkspace guards the batch path's --dir: the
+// same project-detection behavior means cmd.Dir alone cannot retarget batch
+// completions, so Request.Cwd must surface as --dir (and be absent when no
+// Cwd is set — the inherit-CWD default).
+func TestOpencodeBatchArgs_CwdPinsWorkspace(t *testing.T) {
+	t.Setenv(EnvModel, "")
+	o := &opencodeCLI{}
+
+	joined := strings.Join(o.batchArgs(Request{Cwd: `C:\work\repo`}), " ")
+	if !strings.Contains(joined, `--dir C:\work\repo`) {
+		t.Errorf("--dir missing from batch args: %s", joined)
+	}
+
+	joined = strings.Join(o.batchArgs(Request{}), " ")
+	if strings.Contains(joined, "--dir") {
+		t.Errorf("unexpected --dir with no Cwd: %s", joined)
+	}
+}
+
 func TestOpencodeEnv_StripsAndInjects(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "ambient-secret")
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "{}")

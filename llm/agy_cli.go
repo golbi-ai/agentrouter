@@ -78,6 +78,7 @@ func (a *agyCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	cmd := exec.CommandContext(ctx, "agy", a.buildArgs(flattenRequest(req))...)
 	cmd.Env = agyEnv()
+	cmd.Dir = req.Cwd
 
 	out, err := runSingleShot("agy cli", ctx, cmd)
 	if err != nil {
@@ -93,6 +94,7 @@ func (a *agyCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "agy", a.buildArgs(flattenRequest(req))...)
 	cmd.Env = agyEnv()
+	cmd.Dir = req.Cwd
 	return startLineStream("agy cli", cmd, cancel)
 }
 

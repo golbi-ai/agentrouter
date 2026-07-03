@@ -125,6 +125,7 @@ func (p *piCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	cmd := exec.CommandContext(ctx, "pi", p.buildArgs("", "")...)
 	cmd.Env = piEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
 	out, err := runSingleShot("pi cli", ctx, cmd)
@@ -141,6 +142,7 @@ func (p *piCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "pi", p.buildArgs("", "")...)
 	cmd.Env = piEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("pi cli", cmd, cancel)
 }

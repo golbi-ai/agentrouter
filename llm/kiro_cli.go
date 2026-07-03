@@ -105,6 +105,7 @@ func (k *kiroCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	cmd := exec.CommandContext(ctx, "kiro-cli", k.buildArgs(kiroBatchTrust, "")...)
 	cmd.Env = kiroEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
 	out, err := runSingleShot("kiro cli", ctx, cmd)
@@ -125,6 +126,7 @@ func (k *kiroCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "kiro-cli", k.buildArgs(kiroBatchTrust, "")...)
 	cmd.Env = kiroEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("kiro cli", cmd, cancel)
 }

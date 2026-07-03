@@ -108,6 +108,7 @@ func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 		DisableTools:         true,
 		StrictMCPConfig:      true,
 		DisableSlashCommands: true,
+		Cwd:                  req.Cwd,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("claude cli: %w", err)
@@ -142,6 +143,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "claude", args...)
 	cmd.Env = ClaudeEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(tail)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

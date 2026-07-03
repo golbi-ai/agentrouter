@@ -242,6 +242,14 @@ type Opts struct {
 
 	// DisableSlashCommands emits --disable-slash-commands, disabling skills.
 	DisableSlashCommands bool
+
+	// Cwd is the subprocess working directory; empty inherits the decide
+	// process CWD. The claude CLI resolves the project- and local-tier
+	// settings that IsolateSettings deliberately keeps enabled
+	// (--setting-sources project,local) from its own CWD, so callers that
+	// resolve a repository explicitly (the MCP per-call dir path) must pin
+	// this to the target repo root.
+	Cwd string
 }
 
 // Run executes a Claude CLI invocation and returns the trimmed text output.
@@ -288,6 +296,7 @@ func runRaw(opts Opts) (RunResult, error) {
 		cmd = exec.Command("claude", args...)
 	}
 	cmd.Env = ClaudeEnv()
+	cmd.Dir = opts.Cwd
 
 	if opts.Prompt != "" && !opts.PromptViaArg {
 		cmd.Stdin = strings.NewReader(opts.Prompt)

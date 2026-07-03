@@ -155,12 +155,25 @@ func (o *opencodeCLI) env(permission string) []string {
 	return env
 }
 
+// batchArgs builds the batch-path args, pinning the workspace with --dir when
+// req.Cwd is set: opencode resolves its workspace via its own project
+// detection rather than the process working directory (see Run), so cmd.Dir
+// alone would not retarget it.
+func (o *opencodeCLI) batchArgs(req Request) []string {
+	args := o.buildArgs("", "")
+	if req.Cwd != "" {
+		args = append(args, "--dir", req.Cwd)
+	}
+	return args
+}
+
 func (o *opencodeCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("opencode cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, opencodeBinary(), o.buildArgs("", "")...)
+	cmd := exec.CommandContext(ctx, opencodeBinary(), o.batchArgs(req)...)
 	cmd.Env = o.env(opencodeBatchPermission)
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
 	out, err := runSingleShot("opencode cli", ctx, cmd)
@@ -175,8 +188,9 @@ func (o *opencodeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 		return nil, fmt.Errorf("opencode cli: request has no messages")
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(streamCtx, opencodeBinary(), o.buildArgs("", "")...)
+	cmd := exec.CommandContext(streamCtx, opencodeBinary(), o.batchArgs(req)...)
 	cmd.Env = o.env(opencodeBatchPermission)
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("opencode cli", cmd, cancel)
 }

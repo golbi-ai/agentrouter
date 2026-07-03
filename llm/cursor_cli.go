@@ -116,6 +116,7 @@ func (c *cursorCLI) Complete(ctx context.Context, req Request) (Response, error)
 	}
 	cmd := exec.CommandContext(ctx, "cursor-agent", c.buildArgs("text", false, "")...)
 	cmd.Env = cursorEnv()
+	cmd.Dir = req.Cwd
 	cmd.WaitDelay = cursorWaitDelay
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
@@ -133,6 +134,7 @@ func (c *cursorCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "cursor-agent", c.buildArgs("text", false, "")...)
 	cmd.Env = cursorEnv()
+	cmd.Dir = req.Cwd
 	cmd.WaitDelay = cursorWaitDelay
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("cursor cli", cmd, cancel)
