@@ -1,8 +1,10 @@
 // Package llm is a model-agnostic provider abstraction for LLM completions
-// and streaming, with implementations for the Claude CLI, the Anthropic
-// Messages API, OpenAI-compatible Chat Completions endpoints (OpenAI,
-// Ollama, OpenRouter, DeepSeek, vLLM, ...), and the Gemini Generate
-// Content API.
+// and streaming, with implementations for agent CLIs (the Claude CLI, the
+// Antigravity agy CLI) and HTTP APIs (the Anthropic Messages API,
+// OpenAI-compatible Chat Completions endpoints — OpenAI, Ollama, OpenRouter,
+// DeepSeek, vLLM, ... — and the Gemini Generate Content API). Agent-CLI
+// providers additionally implement the Runner surface for agentic,
+// tool-using runs.
 //
 // It is a public, shared package: decide's own commands and the separate
 // decide-hub module both consume it. The API surface is therefore a committed
@@ -15,9 +17,9 @@
 // # Construction
 //
 // Each provider has its own constructor returning the Provider interface:
-// NewClaudeCLI, NewAnthropic, NewOpenAI, NewGemini. The concrete types are
-// unexported, so callers depend only on Provider (or the narrower Completer /
-// Streamer).
+// NewClaudeCLI, NewAgyCLI, NewAnthropic, NewOpenAI, NewGemini. The concrete
+// types are unexported, so callers depend only on Provider (or the narrower
+// Completer / Streamer).
 //
 // # Caching
 //
@@ -36,6 +38,8 @@
 //     `claude -p` processes reuse the server-side prompt cache; the final
 //     message goes on stdin. (The CLI only caches the system prompt as a
 //     distinct block, not a growing stdin prefix — hence the relocation.)
+//   - AgyCLI makes no caching provision: the whole request is flattened into
+//     a single --print argument (the CLI has no separate system channel).
 //
 // There is no per-request cache flag and no continuation handle: the stable
 // prefix is content-addressed. Cross-call cache warming (issue one "prime"
