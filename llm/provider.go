@@ -36,6 +36,16 @@ type Request struct {
 	// by the Anthropic and OpenAI providers. The ClaudeCLI provider has no
 	// equivalent flag and ignores it (uses the model default).
 	MaxTokens int
+
+	// Cwd is the working directory for CLI-backed providers' subprocesses.
+	// Empty means inherit the decide process CWD (the pre-existing behavior,
+	// correct for direct CLI invocations, which run inside the target repo).
+	// Callers that resolve a repository explicitly — the MCP per-call dir
+	// path — must set it so the subprocess's directory-anchored behavior
+	// (claude --setting-sources project,local; cursor/opencode/codex/kiro
+	// workspace binding) tracks the target repo rather than wherever the
+	// server process was spawned. HTTP providers ignore it.
+	Cwd string
 }
 
 // Response is the result of Complete, or the terminal result of a Stream.

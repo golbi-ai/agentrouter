@@ -127,6 +127,7 @@ func (c *codexCLI) Complete(ctx context.Context, req Request) (Response, error) 
 	}
 	cmd := exec.CommandContext(ctx, "codex", c.batchArgs()...)
 	cmd.Env = codexEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
 	out, err := runSingleShot("codex cli", ctx, cmd)
@@ -143,6 +144,7 @@ func (c *codexCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(streamCtx, "codex", c.batchArgs()...)
 	cmd.Env = codexEnv()
+	cmd.Dir = req.Cwd
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("codex cli", cmd, cancel)
 }
