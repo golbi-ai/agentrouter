@@ -144,6 +144,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	cmd := exec.CommandContext(streamCtx, "claude", args...)
 	cmd.Env = ClaudeEnv()
 	cmd.Dir = req.Cwd
+	cmd.WaitDelay = cliWaitDelay
 	cmd.Stdin = strings.NewReader(tail)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
