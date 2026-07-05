@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -162,6 +163,7 @@ func (c *codexCLI) Run(opts AgentOpts) (*AgentResult, error) {
 		cmd = exec.Command("codex", args...)
 	}
 	cmd.Env = codexEnv()
+	cmd.WaitDelay = cliWaitDelay
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
 	}
@@ -181,6 +183,10 @@ func (c *codexCLI) Run(opts AgentOpts) (*AgentResult, error) {
 
 	result, parseErr := parseCodexStream(stdout, opts.ProgressWriter)
 	waitErr := cmd.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// Successful exit with orphaned pipes; the parse outcome decides.
+		waitErr = nil
+	}
 
 	if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {
 		return nil, fmt.Errorf("codex agent: timed out")

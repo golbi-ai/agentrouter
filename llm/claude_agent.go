@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -137,6 +138,7 @@ func (ClaudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
 		cmd = exec.Command("claude", args...)
 	}
 	cmd.Env = ClaudeEnv()
+	cmd.WaitDelay = cliWaitDelay
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
 	}
@@ -157,6 +159,10 @@ func (ClaudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
 
 	result, parseErr := parseAgentStream(stdout, opts.ProgressWriter)
 	waitErr := cmd.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// Successful exit with orphaned pipes; the parse outcome decides.
+		waitErr = nil
+	}
 
 	if parseErr != nil {
 		return nil, fmt.Errorf("parsing stream: %w (stderr: %s)", parseErr, strings.TrimSpace(stderr.String()))

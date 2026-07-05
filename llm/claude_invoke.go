@@ -297,6 +297,7 @@ func runRaw(opts Opts) (RunResult, error) {
 	}
 	cmd.Env = ClaudeEnv()
 	cmd.Dir = opts.Cwd
+	cmd.WaitDelay = cliWaitDelay
 
 	if opts.Prompt != "" && !opts.PromptViaArg {
 		cmd.Stdin = strings.NewReader(opts.Prompt)
@@ -312,6 +313,12 @@ func runRaw(opts Opts) (RunResult, error) {
 	runErr := startClaudeGated(cmd)
 	if runErr == nil {
 		runErr = cmd.Wait()
+	}
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		// claude exited successfully; only inherited pipe write ends (an
+		// orphaned grandchild) stayed open past cliWaitDelay. Its output
+		// is complete — success, so the error funnel below is untouched.
+		runErr = nil
 	}
 	if runErr != nil {
 		if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {

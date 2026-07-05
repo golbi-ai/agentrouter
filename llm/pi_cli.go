@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -164,6 +165,7 @@ func (p *piCLI) Run(opts AgentOpts) (*AgentResult, error) {
 		cmd = exec.Command("pi", args...)
 	}
 	cmd.Env = piEnv()
+	cmd.WaitDelay = cliWaitDelay
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
 	}
@@ -183,6 +185,10 @@ func (p *piCLI) Run(opts AgentOpts) (*AgentResult, error) {
 
 	result, parseErr := parsePiStream(stdout, opts.ProgressWriter)
 	waitErr := cmd.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// Successful exit with orphaned pipes; the parse outcome decides.
+		waitErr = nil
+	}
 
 	if waitErr != nil {
 		if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {

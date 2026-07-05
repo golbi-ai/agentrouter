@@ -4,12 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 )
 
 // cursorConfigEnv lists environment variables the cursor-agent CLI reads for
@@ -32,13 +32,6 @@ var cursorConfigEnv = []string{
 func cursorEnv() []string {
 	return stripEnv(cursorConfigEnv)
 }
-
-// cursorWaitDelay bounds Wait after the context is cancelled. The Windows
-// entry point is the cursor-agent.cmd shim, a cmd.exe → powershell.exe →
-// node.exe chain: killing the direct child orphans node, which still holds
-// the I/O pipe write ends and would otherwise block Wait (and the stream
-// scanner) until it exits on its own. WaitDelay force-closes the pipes.
-const cursorWaitDelay = 10 * time.Second
 
 // cursorCLI implements Provider and Runner by shelling out to the Cursor CLI
 // (`cursor-agent`). cursor-agent is a subscription agent CLI: it brings its
@@ -117,7 +110,6 @@ func (c *cursorCLI) Complete(ctx context.Context, req Request) (Response, error)
 	cmd := exec.CommandContext(ctx, "cursor-agent", c.buildArgs("text", false, "")...)
 	cmd.Env = cursorEnv()
 	cmd.Dir = req.Cwd
-	cmd.WaitDelay = cursorWaitDelay
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 
 	out, err := runSingleShot("cursor cli", ctx, cmd)
@@ -135,7 +127,6 @@ func (c *cursorCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 	cmd := exec.CommandContext(streamCtx, "cursor-agent", c.buildArgs("text", false, "")...)
 	cmd.Env = cursorEnv()
 	cmd.Dir = req.Cwd
-	cmd.WaitDelay = cursorWaitDelay
 	cmd.Stdin = strings.NewReader(flattenRequest(req))
 	return startLineStream("cursor cli", cmd, cancel)
 }
@@ -154,7 +145,7 @@ func (c *cursorCLI) Run(opts AgentOpts) (*AgentResult, error) {
 		cmd = exec.Command("cursor-agent", args...)
 	}
 	cmd.Env = cursorEnv()
-	cmd.WaitDelay = cursorWaitDelay
+	cmd.WaitDelay = cliWaitDelay
 	if opts.Cwd != "" {
 		// cursor-agent's workspace defaults to the process working
 		// directory (verified live: a file-write probe landed relative to
@@ -176,6 +167,10 @@ func (c *cursorCLI) Run(opts AgentOpts) (*AgentResult, error) {
 
 	result, parseErr := parseCursorStream(stdout, opts.ProgressWriter)
 	waitErr := cmd.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// Successful exit with orphaned pipes; the parse outcome decides.
+		waitErr = nil
+	}
 
 	if waitErr != nil {
 		if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {

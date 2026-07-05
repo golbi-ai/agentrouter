@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Shared plumbing for agent-CLI subprocess adapters (claude, agy, and the
@@ -63,15 +65,40 @@ func combinePrompts(system, user string) string {
 	return system + "\n\n" + user
 }
 
+// cliWaitDelay bounds Wait after a spawn's context is cancelled (or after
+// the process exits with I/O pipes still open). On Windows several agent
+// CLIs resolve to a .cmd shim whose real work happens in a node grandchild:
+// killing the direct child at a context deadline orphans node, which still
+// holds the pipe write ends and would otherwise block Wait — and with it
+// the caller — until it exits on its own, possibly never (observed as a
+// seed --from-code area scan hanging forever past its 15-minute budget).
+// WaitDelay force-closes the pipes after this grace period. It is not an
+// operation timeout: it starts only once the caller's own context has
+// ended or the process has exited, so cancellation contracts are unchanged
+// (pkg-llm-caching-contract's no-hardcoded-timeout rule holds). Every
+// context-bearing spawn in the package must set it — the shared helpers
+// below apply it to their commands; direct spawn sites set it themselves.
+const cliWaitDelay = 10 * time.Second
+
 // runSingleShot runs a fully-wired command to completion and returns its
 // trimmed stdout. ctx (which must be the context the command was created
 // with, or nil) shapes a deadline expiry into "<name>: timed out"; other
 // failures append trimmed stderr. name prefixes all errors, e.g. "agy cli".
 func runSingleShot(name string, ctx context.Context, cmd *exec.Cmd) (string, error) {
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = cliWaitDelay
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The process itself exited successfully; only inherited pipe
+		// write ends (an orphaned grandchild) stayed open past the grace
+		// period. The child's output is complete — treat as success.
+		err = nil
+	}
+	if err != nil {
 		if ctx != nil && ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("%s: timed out", name)
 		}
@@ -85,6 +112,9 @@ func runSingleShot(name string, ctx context.Context, cmd *exec.Cmd) (string, err
 // for CLIs with no incremental output format. cancel must tear down the
 // command's context; Close cancels and kills the subprocess.
 func startLineStream(name string, cmd *exec.Cmd, cancel context.CancelFunc) (Stream, error) {
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = cliWaitDelay
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
