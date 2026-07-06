@@ -172,12 +172,13 @@ func (o *opencodeCLI) Complete(ctx context.Context, req Request) (Response, erro
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("opencode cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, opencodeBinary(), o.batchArgs(req)...)
-	cmd.Env = o.env(opencodeBatchPermission)
-	cmd.Dir = req.Cwd
-	cmd.Stdin = strings.NewReader(flattenRequest(req))
-
-	out, err := runSingleShot("opencode cli", ctx, cmd)
+	out, err := runSingleShot("opencode cli", ctx, batchRetry(transientCLISignatures), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, opencodeBinary(), o.batchArgs(req)...)
+		cmd.Env = o.env(opencodeBatchPermission)
+		cmd.Dir = req.Cwd
+		cmd.Stdin = strings.NewReader(flattenRequest(req))
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
@@ -357,6 +358,12 @@ func parseOpencodeStream(r io.Reader, progress io.Writer) (*AgentResult, error) 
 		return nil, fmt.Errorf("opencode agent: reading stream: %w", err)
 	}
 	res.FinalMessage = strings.TrimSpace(finalMsg.String())
+	// A clean exit that produced no final message is a successful-but-empty
+	// completion — a failure at the provider seam (errCLIEmptyOutput). error
+	// events are already caught above; this catches the empty-yet-clean case.
+	if res.FinalMessage == "" {
+		return nil, fmt.Errorf("opencode agent: %w", errCLIEmptyOutput)
+	}
 	if sawStep {
 		res.Stats = stats
 	}

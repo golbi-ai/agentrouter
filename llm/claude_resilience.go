@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// This file holds the two provider-internal resilience mechanisms for the
-// claude CLI. Both live behind the provider seam — no batch call site or
-// neutral-API surface knows they exist:
+// This file holds two provider-internal resilience mechanisms for the claude
+// CLI. Both live behind the provider seam — no batch call site or neutral-API
+// surface knows they exist:
 //
 //   - a spawn gate serializing the process-launch window, because the CLI
 //     rewrites its global state file (~/.claude.json) through a fixed-name
@@ -28,7 +28,16 @@ import (
 // The gate covers every claude spawn in pkg/llm (batch, agentic, streaming
 // provider). The interactive chat REPL (internal/chat, via BuildArgs) stays
 // outside it deliberately: it is one human-driven process per session, not
-// a fan-out participant.
+// a fan-out participant. The gate stays claude-only (claude-spawn-
+// serialization-gate); no other agent CLI has an observed fixed-name-temp
+// startup race, so the retry — not serialization — is their mitigation.
+//
+// The bounded-retry building blocks below (the shared attempt budget,
+// retryDelay's jittered backoff, sleepCtx, truncateErr) are no longer
+// claude-only: the agent-CLI seam (agentcli.go's runSingleShot) and the HTTP
+// providers (http_retry.go) reuse them under the one shared policy
+// (llm-transient-failure-retry). runRawWithRetry here is the claude batch
+// path's own wrapper over runRaw.
 
 // claudeSpawnMu serializes claude process launches within this decide
 // process. It cannot protect against foreign writers (a second decide, the
@@ -64,7 +73,8 @@ func startClaudeGated(cmd *exec.Cmd) error {
 // or multi-turn run is not a safe transparent operation the way re-issuing
 // a single-shot batch prompt is.
 // llmRetryAttempts is the total number of attempts (1 initial + 2 retries)
-// for both the claude CLI and HTTP retry paths.
+// for the claude CLI, the agent-CLI seam (agentcli.go), and the HTTP retry
+// paths — the one shared budget under llm-transient-failure-retry.
 const llmRetryAttempts = 3
 
 // retryFactor multiplies the delay between successive retries.

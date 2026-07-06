@@ -80,11 +80,113 @@ func combinePrompts(system, user string) string {
 // below apply it to their commands; direct spawn sites set it themselves.
 const cliWaitDelay = 10 * time.Second
 
-// runSingleShot runs a fully-wired command to completion and returns its
-// trimmed stdout. ctx (which must be the context the command was created
-// with, or nil) shapes a deadline expiry into "<name>: timed out"; other
-// failures append trimmed stderr. name prefixes all errors, e.g. "agy cli".
-func runSingleShot(name string, ctx context.Context, cmd *exec.Cmd) (string, error) {
+// errCLIEmptyOutput marks an agent-CLI subprocess that exited 0 (success) yet
+// produced empty output — a successful-but-empty completion. It is a distinct
+// class from claude's ErrNoOutput (which is a non-zero exit): here the process
+// claims success but returned nothing usable, and that must never flow
+// downstream as empty input to a map-reduce fan-out. It is retry-eligible on
+// the batch paths (llm-transient-failure-retry, extended to the agent-CLI
+// seam); the agentic Run paths surface it but do not replay.
+var errCLIEmptyOutput = errors.New("produced empty output")
+
+// transientCLISignatures are the error-detail substrings recognized as
+// transient across the agent CLIs' upstream providers and local state stores.
+// Kept narrow and default-permanent per llm-transient-failure-retry: only
+// recognized throttling / overload / shared-store-contention classes retry;
+// an unrecognized failure is permanent. The sqlite-lock markers cover the
+// shared-store contention (codex's ~/.codex, kiro's data.sqlite3 next to the
+// binary) that the spawn gate is deliberately NOT extended to serialize
+// (claude-spawn-serialization-gate stays claude-only) — the retry is the
+// mitigation there instead.
+var transientCLISignatures = []string{
+	"429",
+	"rate limit",
+	"rate_limit",
+	"overloaded",
+	"529",
+	"503",
+	"service unavailable",
+	"too many requests",
+	"database is locked",
+	"database is busy",
+}
+
+// cliRetryBaseDelay is the first backoff delay for the agent-CLI seam's
+// bounded transient retry; each subsequent retry multiplies by retryFactor
+// with ±25% jitter (retryDelay), mirroring the claude and HTTP paths. A var
+// so tests can shrink it (resilience_test.shrinkRetryDelays).
+var cliRetryBaseDelay = 2 * time.Second
+
+// cliRetryPolicy configures runSingleShot's bounded transient retry and its
+// empty-success guard. attempts is the total attempt count (1 = single-shot,
+// no retry). transient lists the error-detail substrings treated as
+// retryable; the empty-success sentinel is always retryable. clean, when set,
+// normalizes the trimmed stdout before the empty-success check runs — kiro's
+// ANSI strip is the case that needs it (raw output is non-empty but cleans to
+// empty).
+type cliRetryPolicy struct {
+	attempts  int
+	transient []string
+	clean     func(string) string
+}
+
+// batchRetry is the policy for batch Complete paths: the shared bounded
+// attempt budget, retrying the given transient signatures plus the empty-
+// success sentinel. A single-shot batch prompt is safe to re-issue
+// transparently, so batch completions retry like the claude batch path.
+func batchRetry(transient []string) cliRetryPolicy {
+	return cliRetryPolicy{attempts: llmRetryAttempts, transient: transient}
+}
+
+// runOnce is the policy for workspace-mutating agentic Run paths: exactly one
+// attempt, never replayed. Replaying an agent run that may already have
+// mutated the tree is not the transparent operation a batch re-issue is
+// (llm-transient-failure-retry, claude_resilience). The empty-success guard
+// still fires; it is just not retried.
+var runOnce = cliRetryPolicy{attempts: 1}
+
+// withClean returns a copy of the policy with the output normalizer set.
+func (p cliRetryPolicy) withClean(f func(string) string) cliRetryPolicy {
+	p.clean = f
+	return p
+}
+
+// runSingleShot runs a command to completion and returns its trimmed (and
+// optionally cleaned) stdout, applying policy's bounded transient retry.
+// build rebuilds the command and its stdin for each attempt, because an
+// exec.Cmd and its stdin Reader are single-use and cannot be replayed — the
+// factory is what makes the retry possible. ctx (the context the commands are
+// created with, or nil) shapes a deadline expiry into "<name>: timed out";
+// other failures append trimmed stderr. A successful exit with empty output
+// surfaces as errCLIEmptyOutput naming the adapter. name prefixes all errors,
+// e.g. "agy cli".
+func runSingleShot(name string, ctx context.Context, policy cliRetryPolicy, build func() *exec.Cmd) (string, error) {
+	attempts := policy.attempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	var lastErr error
+	for attempt := 1; ; attempt++ {
+		out, err := runSingleShotOnce(name, ctx, policy.clean, build())
+		if err == nil {
+			return out, nil
+		}
+		lastErr = err
+		if attempt >= attempts || !isTransientCLIErr(err, policy.transient) {
+			return "", lastErr
+		}
+		delay := retryDelay(attempt, cliRetryBaseDelay)
+		fmt.Fprintf(os.Stderr, "  llm: transient %s failure (attempt %d/%d), retrying in %s: %s\n",
+			name, attempt, attempts, delay.Round(time.Second), truncateErr(lastErr, 200))
+		if !sleepCtx(ctx, delay) {
+			return "", lastErr
+		}
+	}
+}
+
+// runSingleShotOnce runs one attempt of a fully-wired command and normalizes
+// its result. See runSingleShot for the ctx and empty-output contracts.
+func runSingleShotOnce(name string, ctx context.Context, clean func(string) string, cmd *exec.Cmd) (string, error) {
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = cliWaitDelay
 	}
@@ -104,7 +206,37 @@ func runSingleShot(name string, ctx context.Context, cmd *exec.Cmd) (string, err
 		}
 		return "", fmt.Errorf("%s: %w (stderr: %s)", name, err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	out := strings.TrimSpace(stdout.String())
+	if clean != nil {
+		out = clean(out)
+	}
+	// A successful exit with empty output is a failure at the provider seam:
+	// it must never flow downstream as empty map-reduce input. The empty
+	// check runs after the ErrWaitDelay success-normalization above and after
+	// any clean transform (kiro's all-ANSI output cleans to empty).
+	if out == "" {
+		return "", fmt.Errorf("%s: %w", name, errCLIEmptyOutput)
+	}
+	return out, nil
+}
+
+// isTransientCLIErr reports whether a runSingleShot failure is worth a bounded
+// retry: the empty-success sentinel, or a recognized transient substring from
+// the adapter's signature list.
+func isTransientCLIErr(err error, signatures []string) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errCLIEmptyOutput) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, sig := range signatures {
+		if strings.Contains(msg, strings.ToLower(sig)) {
+			return true
+		}
+	}
+	return false
 }
 
 // startLineStream starts an already-wired command and returns a Stream that

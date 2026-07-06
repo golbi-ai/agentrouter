@@ -126,12 +126,13 @@ func (c *codexCLI) Complete(ctx context.Context, req Request) (Response, error) 
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("codex cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, "codex", c.batchArgs()...)
-	cmd.Env = codexEnv()
-	cmd.Dir = req.Cwd
-	cmd.Stdin = strings.NewReader(flattenRequest(req))
-
-	out, err := runSingleShot("codex cli", ctx, cmd)
+	out, err := runSingleShot("codex cli", ctx, batchRetry(transientCLISignatures), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "codex", c.batchArgs()...)
+		cmd.Env = codexEnv()
+		cmd.Dir = req.Cwd
+		cmd.Stdin = strings.NewReader(flattenRequest(req))
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
@@ -328,6 +329,14 @@ func parseCodexStream(r io.Reader, progress io.Writer) (*AgentResult, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("codex agent: reading stream: %w", err)
+	}
+	// A clean exit that produced no final message is a successful-but-empty
+	// completion — a failure at the provider seam, never empty map-reduce
+	// input (errCLIEmptyOutput). turn.failed / error events are already caught
+	// above, so this catches only the empty-yet-otherwise-clean case.
+	res.FinalMessage = strings.TrimSpace(res.FinalMessage)
+	if res.FinalMessage == "" {
+		return nil, fmt.Errorf("codex agent: %w", errCLIEmptyOutput)
 	}
 	if sawTurn {
 		res.Stats = stats

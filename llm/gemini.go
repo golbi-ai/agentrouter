@@ -5,21 +5,37 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
 
 const defaultGeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta/models"
 
+// errGeminiEmptyResponse marks an HTTP 200 whose candidates carry no text — a
+// safety block, recitation stop, or otherwise empty generation. It surfaces
+// as a provider-named error rather than flowing downstream as empty input,
+// and is eligible for exactly one bounded retry (a genuine safety refusal is
+// deterministic and fails again cheaply on the second attempt; one probe
+// distinguishes it from a transient blip, and bounding it to one keeps it from
+// looping against a permanent block — llm-transient-failure-retry's default-
+// permanent posture). doWithRetry is status-code-based and cannot host this
+// body-shaped case, so Complete carries a small local retry loop.
+var errGeminiEmptyResponse = errors.New("gemini: empty response (no text in candidates)")
+
+// geminiEmptyRetryAttempts bounds the empty-200 retry to a single probe retry.
+const geminiEmptyRetryAttempts = 2
+
 // gemini implements Provider against the Generative Language API
 // (generativelanguage.googleapis.com) for Gemini models. Caching is implicit
-// and server-side: Gemini 2.5+ models apply zero-config prefix caching to
-// requests sharing a common prefix (subject to per-model minimum token
-// thresholds), so the provider sends no caching directives. Cache hits are
-// reported via usageMetadata.cachedContentTokenCount and surfaced as
+// and server-side: Gemini applies zero-config prefix caching to requests
+// sharing a common prefix (subject to per-model minimum token thresholds), so
+// the provider sends no caching directives. Cache hits are reported via
+// usageMetadata.cachedContentTokenCount and surfaced as
 // Stats.CacheReadInputTokens.
 type gemini struct {
 	apiKey  string
@@ -151,12 +167,39 @@ type geminiResponse struct {
 	} `json:"error"`
 }
 
+// Complete issues the generateContent request. HTTP-status transients are
+// retried inside doWithRetry; a 200 whose candidates join to empty text (a
+// safety block) is retried here, exactly once, before surfacing as
+// errGeminiEmptyResponse — never flowing downstream as empty input.
 func (g *gemini) Complete(ctx context.Context, req Request) (Response, error) {
 	body, err := json.Marshal(g.buildRequest(req))
 	if err != nil {
 		return Response{}, fmt.Errorf("gemini: marshal request: %w", err)
 	}
 	start := time.Now()
+	var lastErr error
+	for attempt := 1; ; attempt++ {
+		resp, err := g.completeOnce(ctx, body, start)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if attempt >= geminiEmptyRetryAttempts || !errors.Is(err, errGeminiEmptyResponse) {
+			return Response{}, lastErr
+		}
+		delay := retryDelay(attempt, httpRetryBaseDelay)
+		fmt.Fprintf(os.Stderr, "  llm: gemini empty response (attempt %d/%d), retrying in %s\n",
+			attempt, geminiEmptyRetryAttempts, delay.Round(time.Second))
+		if !sleepCtx(ctx, delay) {
+			return Response{}, lastErr
+		}
+	}
+}
+
+// completeOnce runs a single generateContent request. An empty-text 200
+// surfaces as errGeminiEmptyResponse (retryable by Complete); all other
+// failures are terminal.
+func (g *gemini) completeOnce(ctx context.Context, body []byte, start time.Time) (Response, error) {
 	httpReq, err := g.httpRequest(ctx, g.completeEndpoint(), body)
 	if err != nil {
 		return Response{}, fmt.Errorf("gemini: build request: %w", err)
@@ -188,6 +231,16 @@ func (g *gemini) Complete(ctx context.Context, req Request) (Response, error) {
 	var text strings.Builder
 	for _, p := range parsed.Candidates[0].Content.Parts {
 		text.WriteString(p.Text)
+	}
+	// An HTTP 200 whose candidates carry no text is a safety block (or an
+	// otherwise empty generation): surface it naming the provider and the
+	// finish reason, eligible for one retry rather than passing "" downstream.
+	if strings.TrimSpace(text.String()) == "" {
+		reason := parsed.Candidates[0].FinishReason
+		if reason == "" {
+			reason = "unspecified"
+		}
+		return Response{}, fmt.Errorf("%w (finish reason: %s)", errGeminiEmptyResponse, reason)
 	}
 	return Response{
 		Text:         text.String(),

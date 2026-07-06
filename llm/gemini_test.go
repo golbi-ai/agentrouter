@@ -2,8 +2,10 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -95,6 +97,56 @@ func TestGeminiCompleteHTTPError(t *testing.T) {
 	g := &gemini{apiKey: "k", baseURL: srv.URL, model: "m"}
 	if _, err := g.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}}); err == nil {
 		t.Fatal("Complete on 429 = nil error, want error")
+	}
+}
+
+// TestGeminiComplete_EmptySafetyBlock: an HTTP 200 whose candidates carry no
+// text (a safety block) surfaces as errGeminiEmptyResponse naming the
+// provider, after exactly one retry — never flowing downstream as empty input.
+func TestGeminiComplete_EmptySafetyBlock(t *testing.T) {
+	shrinkRetryDelays(t)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":5}}`))
+	}))
+	defer srv.Close()
+
+	g := &gemini{apiKey: "k", baseURL: srv.URL, model: "m"}
+	_, err := g.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
+	if !errors.Is(err, errGeminiEmptyResponse) {
+		t.Fatalf("err = %v, want errGeminiEmptyResponse", err)
+	}
+	if !strings.Contains(err.Error(), "gemini") {
+		t.Errorf("error should name the provider: %v", err)
+	}
+	if hits != geminiEmptyRetryAttempts {
+		t.Errorf("server hits = %d, want %d (exactly one retry)", hits, geminiEmptyRetryAttempts)
+	}
+}
+
+// TestGeminiComplete_EmptyThenRecovers: a transient empty-200 that returns
+// text on the retry succeeds without surfacing an error.
+func TestGeminiComplete_EmptyThenRecovers(t *testing.T) {
+	shrinkRetryDelays(t)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if hits == 1 {
+			w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"OTHER"}]}`))
+			return
+		}
+		w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"recovered"}]},"finishReason":"STOP"}]}`))
+	}))
+	defer srv.Close()
+
+	g := &gemini{apiKey: "k", baseURL: srv.URL, model: "m"}
+	resp, err := g.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if resp.Text != "recovered" || hits != 2 {
+		t.Errorf("Text=%q hits=%d, want recovered/2", resp.Text, hits)
 	}
 }
 

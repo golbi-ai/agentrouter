@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -186,6 +187,22 @@ func TestParsePiStream_ErrorRun(t *testing.T) {
 	_, err := parsePiStream(strings.NewReader(piErrorTranscript), nil)
 	if err == nil || !strings.Contains(err.Error(), "not a valid model ID") {
 		t.Fatalf("want model error surfaced, got: %v", err)
+	}
+}
+
+// TestParsePiStream_EmptyFinalMessageErrors: a clean stop (not the error /
+// aborted case) that produced no assistant text is a successful-but-empty
+// completion, surfaced as errCLIEmptyOutput. The empty check runs after pi's
+// stop-reason judgment, so a genuine model error still surfaces as such.
+func TestParsePiStream_EmptyFinalMessageErrors(t *testing.T) {
+	in := `{"type":"session","id":"s1"}
+{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"stop","usage":{"input":1,"output":0,"cost":{"total":0}}}}`
+	_, err := parsePiStream(strings.NewReader(in), nil)
+	if !errors.Is(err, errCLIEmptyOutput) {
+		t.Fatalf("err = %v, want errCLIEmptyOutput", err)
+	}
+	if !strings.Contains(err.Error(), "pi agent") {
+		t.Errorf("error should name the adapter: %v", err)
 	}
 }
 

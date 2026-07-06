@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -218,6 +219,21 @@ func TestParseCodexStream_ErrorItemIsNotFatal(t *testing.T) {
 	}
 	if res.FinalMessage != "pong" {
 		t.Errorf("FinalMessage = %q", res.FinalMessage)
+	}
+}
+
+// TestParseCodexStream_EmptyFinalMessageErrors: a clean turn that produced no
+// agent_message is a successful-but-empty completion, surfaced as
+// errCLIEmptyOutput naming the adapter rather than passing "" downstream.
+func TestParseCodexStream_EmptyFinalMessageErrors(t *testing.T) {
+	in := `{"type":"thread.started","thread_id":"t1"}
+{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":0}}`
+	_, err := parseCodexStream(strings.NewReader(in), nil)
+	if !errors.Is(err, errCLIEmptyOutput) {
+		t.Fatalf("err = %v, want errCLIEmptyOutput", err)
+	}
+	if !strings.Contains(err.Error(), "codex agent") {
+		t.Errorf("error should name the adapter: %v", err)
 	}
 }
 

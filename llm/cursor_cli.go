@@ -107,12 +107,13 @@ func (c *cursorCLI) Complete(ctx context.Context, req Request) (Response, error)
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("cursor cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, "cursor-agent", c.buildArgs("text", false, "")...)
-	cmd.Env = cursorEnv()
-	cmd.Dir = req.Cwd
-	cmd.Stdin = strings.NewReader(flattenRequest(req))
-
-	out, err := runSingleShot("cursor cli", ctx, cmd)
+	out, err := runSingleShot("cursor cli", ctx, batchRetry(transientCLISignatures), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "cursor-agent", c.buildArgs("text", false, "")...)
+		cmd.Env = cursorEnv()
+		cmd.Dir = req.Cwd
+		cmd.Stdin = strings.NewReader(flattenRequest(req))
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
@@ -316,6 +317,13 @@ func parseCursorStream(r io.Reader, progress io.Writer) (*AgentResult, error) {
 			res.FinalMessage = strings.TrimSpace(ev.Result)
 			if res.FinalMessage == "" {
 				res.FinalMessage = strings.TrimSpace(text.String())
+			}
+			// Neither the result envelope nor the accumulated assistant text
+			// carried a final message: a successful-but-empty completion — a
+			// failure at the provider seam (errCLIEmptyOutput), never empty
+			// map-reduce input. is_error is already handled above.
+			if res.FinalMessage == "" {
+				return nil, fmt.Errorf("cursor agent: %w", errCLIEmptyOutput)
 			}
 			res.Stats = &CLIStats{
 				DurationMS:    ev.DurationMS,

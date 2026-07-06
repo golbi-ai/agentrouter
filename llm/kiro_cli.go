@@ -103,16 +103,20 @@ func (k *kiroCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("kiro cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, "kiro-cli", k.buildArgs(kiroBatchTrust, "")...)
-	cmd.Env = kiroEnv()
-	cmd.Dir = req.Cwd
-	cmd.Stdin = strings.NewReader(flattenRequest(req))
-
-	out, err := runSingleShot("kiro cli", ctx, cmd)
+	// The empty-success check runs post-cleanKiroOutput: kiro's all-ANSI
+	// output is raw-non-empty but cleans to empty, so the clean transform must
+	// be inside the retry loop for the guard to see the real content.
+	out, err := runSingleShot("kiro cli", ctx, batchRetry(transientCLISignatures).withClean(cleanKiroOutput), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "kiro-cli", k.buildArgs(kiroBatchTrust, "")...)
+		cmd.Env = kiroEnv()
+		cmd.Dir = req.Cwd
+		cmd.Stdin = strings.NewReader(flattenRequest(req))
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Text: cleanKiroOutput(out)}, nil
+	return Response{Text: out}, nil
 }
 
 // Stream is pseudo-streaming: kiro has no incremental output format, so the
@@ -158,23 +162,26 @@ func (k *kiroCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 func (k *kiroCLI) Run(opts AgentOpts) (*AgentResult, error) {
 	args := k.buildArgs(kiroAgentTrust, opts.Model)
 
-	var cmd *exec.Cmd
-	if opts.Ctx != nil {
-		cmd = exec.CommandContext(opts.Ctx, "kiro-cli", args...)
-	} else {
-		cmd = exec.Command("kiro-cli", args...)
-	}
-	cmd.Env = kiroEnv()
-	if opts.Cwd != "" {
-		cmd.Dir = opts.Cwd
-	}
-	cmd.Stdin = strings.NewReader(combinePrompts(opts.SystemPrompt, opts.UserPrompt))
-
-	out, err := runSingleShot("kiro agent", opts.Ctx, cmd)
+	// Agentic Run: single attempt, never replayed (runOnce). The empty check
+	// runs post-cleanKiroOutput, same as the batch path.
+	out, err := runSingleShot("kiro agent", opts.Ctx, runOnce.withClean(cleanKiroOutput), func() *exec.Cmd {
+		var cmd *exec.Cmd
+		if opts.Ctx != nil {
+			cmd = exec.CommandContext(opts.Ctx, "kiro-cli", args...)
+		} else {
+			cmd = exec.Command("kiro-cli", args...)
+		}
+		cmd.Env = kiroEnv()
+		if opts.Cwd != "" {
+			cmd.Dir = opts.Cwd
+		}
+		cmd.Stdin = strings.NewReader(combinePrompts(opts.SystemPrompt, opts.UserPrompt))
+		return cmd
+	})
 	if err != nil {
 		return nil, err
 	}
-	return &AgentResult{FinalMessage: cleanKiroOutput(out)}, nil
+	return &AgentResult{FinalMessage: out}, nil
 }
 
 // kiroANSIRe matches ANSI CSI escape sequences (colors, cursor visibility,

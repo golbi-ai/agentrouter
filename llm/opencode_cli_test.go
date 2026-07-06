@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -182,6 +183,20 @@ func TestParseOpencodeStream_ErrorEvent(t *testing.T) {
 	_, err := parseOpencodeStream(strings.NewReader(in), nil)
 	if err == nil || !strings.Contains(err.Error(), "provider auth failed") {
 		t.Fatalf("want error event surfaced, got: %v", err)
+	}
+}
+
+// TestParseOpencodeStream_EmptyFinalMessageErrors: a clean run that produced
+// no text is a successful-but-empty completion, surfaced as errCLIEmptyOutput.
+func TestParseOpencodeStream_EmptyFinalMessageErrors(t *testing.T) {
+	in := `{"type":"step_start","sessionID":"s","part":{"messageID":"m1","type":"step-start"}}
+{"type":"step_finish","sessionID":"s","part":{"reason":"stop","messageID":"m1","type":"step-finish","tokens":{"input":1,"output":0}}}`
+	_, err := parseOpencodeStream(strings.NewReader(in), nil)
+	if !errors.Is(err, errCLIEmptyOutput) {
+		t.Fatalf("err = %v, want errCLIEmptyOutput", err)
+	}
+	if !strings.Contains(err.Error(), "opencode agent") {
+		t.Errorf("error should name the adapter: %v", err)
 	}
 }
 

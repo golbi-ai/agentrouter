@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +190,21 @@ func TestParseCursorStream_MissingResult(t *testing.T) {
 	_, err := parseCursorStream(strings.NewReader(""), nil)
 	if err == nil || !strings.Contains(err.Error(), "without a result event") {
 		t.Fatalf("want missing-result error, got: %v", err)
+	}
+}
+
+// TestParseCursorStream_EmptyFinalMessageErrors: a non-error terminal result
+// whose result envelope and accumulated assistant text are both empty is a
+// successful-but-empty completion, surfaced as errCLIEmptyOutput naming the
+// adapter rather than returning "" (the case cursor's fallback still leaked).
+func TestParseCursorStream_EmptyFinalMessageErrors(t *testing.T) {
+	in := `{"type":"result","subtype":"success","is_error":false,"result":"","duration_ms":10,"session_id":"s"}`
+	_, err := parseCursorStream(strings.NewReader(in), nil)
+	if !errors.Is(err, errCLIEmptyOutput) {
+		t.Fatalf("err = %v, want errCLIEmptyOutput", err)
+	}
+	if !strings.Contains(err.Error(), "cursor agent") {
+		t.Errorf("error should name the adapter: %v", err)
 	}
 }
 

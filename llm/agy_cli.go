@@ -76,11 +76,12 @@ func (a *agyCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("agy cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, "agy", a.buildArgs(flattenRequest(req))...)
-	cmd.Env = agyEnv()
-	cmd.Dir = req.Cwd
-
-	out, err := runSingleShot("agy cli", ctx, cmd)
+	out, err := runSingleShot("agy cli", ctx, batchRetry(transientCLISignatures), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "agy", a.buildArgs(flattenRequest(req))...)
+		cmd.Env = agyEnv()
+		cmd.Dir = req.Cwd
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
@@ -120,18 +121,21 @@ func (a *agyCLI) Run(opts AgentOpts) (*AgentResult, error) {
 		args = append(args, "--add-dir", opts.Cwd)
 	}
 
-	var cmd *exec.Cmd
-	if opts.Ctx != nil {
-		cmd = exec.CommandContext(opts.Ctx, "agy", args...)
-	} else {
-		cmd = exec.Command("agy", args...)
-	}
-	cmd.Env = agyEnv()
-	if opts.Cwd != "" {
-		cmd.Dir = opts.Cwd
-	}
-
-	out, err := runSingleShot("agy agent", opts.Ctx, cmd)
+	// Agentic Run: single attempt, never replayed (runOnce) — replaying an
+	// agent run that may already have mutated the workspace is unsafe.
+	out, err := runSingleShot("agy agent", opts.Ctx, runOnce, func() *exec.Cmd {
+		var cmd *exec.Cmd
+		if opts.Ctx != nil {
+			cmd = exec.CommandContext(opts.Ctx, "agy", args...)
+		} else {
+			cmd = exec.Command("agy", args...)
+		}
+		cmd.Env = agyEnv()
+		if opts.Cwd != "" {
+			cmd.Dir = opts.Cwd
+		}
+		return cmd
+	})
 	if err != nil {
 		return nil, err
 	}

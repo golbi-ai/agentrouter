@@ -124,12 +124,13 @@ func (p *piCLI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(req.Messages) == 0 {
 		return Response{}, fmt.Errorf("pi cli: request has no messages")
 	}
-	cmd := exec.CommandContext(ctx, "pi", p.buildArgs("", "")...)
-	cmd.Env = piEnv()
-	cmd.Dir = req.Cwd
-	cmd.Stdin = strings.NewReader(flattenRequest(req))
-
-	out, err := runSingleShot("pi cli", ctx, cmd)
+	out, err := runSingleShot("pi cli", ctx, batchRetry(transientCLISignatures), func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "pi", p.buildArgs("", "")...)
+		cmd.Env = piEnv()
+		cmd.Dir = req.Cwd
+		cmd.Stdin = strings.NewReader(flattenRequest(req))
+		return cmd
+	})
 	if err != nil {
 		return Response{}, err
 	}
@@ -359,6 +360,12 @@ func parsePiStream(r io.Reader, progress io.Writer) (*AgentResult, error) {
 		return nil, fmt.Errorf("pi agent: model error: %s", truncate(msg, 500))
 	}
 	res.FinalMessage = strings.TrimSpace(res.FinalMessage)
+	// A clean stop (not the error/aborted case above) that still produced no
+	// final message is a successful-but-empty completion — a failure at the
+	// provider seam (errCLIEmptyOutput), never empty map-reduce input.
+	if res.FinalMessage == "" {
+		return nil, fmt.Errorf("pi agent: %w", errCLIEmptyOutput)
+	}
 	if sawAssistant {
 		res.Stats = stats
 	}

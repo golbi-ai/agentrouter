@@ -18,10 +18,10 @@ import (
 // package-level knobs must not use t.Parallel().
 func shrinkRetryDelays(t *testing.T) {
 	t.Helper()
-	prevClaude, prevHTTP := claudeRetryBaseDelay, httpRetryBaseDelay
-	claudeRetryBaseDelay, httpRetryBaseDelay = time.Millisecond, time.Millisecond
+	prevClaude, prevHTTP, prevCLI := claudeRetryBaseDelay, httpRetryBaseDelay, cliRetryBaseDelay
+	claudeRetryBaseDelay, httpRetryBaseDelay, cliRetryBaseDelay = time.Millisecond, time.Millisecond, time.Millisecond
 	t.Cleanup(func() {
-		claudeRetryBaseDelay, httpRetryBaseDelay = prevClaude, prevHTTP
+		claudeRetryBaseDelay, httpRetryBaseDelay, cliRetryBaseDelay = prevClaude, prevHTTP, prevCLI
 	})
 }
 
