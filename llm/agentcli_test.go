@@ -87,8 +87,9 @@ func TestRunSingleShot_UnrecognizedNoRetry(t *testing.T) {
 
 // TestRunSingleShot_EmptyOutputErrorsAndRetries: an exit-0 empty stdout
 // surfaces as errCLIEmptyOutput naming the adapter and is retry-eligible on
-// the batch path — it recovers if a later attempt succeeds, and exhausts the
-// shared budget otherwise.
+// the batch path — it recovers if a later attempt succeeds, and is capped at a
+// single probe retry (cliEmptyMaxRetries) rather than the full transient budget
+// because an empty-success completion is near-deterministic.
 func TestRunSingleShot_EmptyOutputErrorsAndRetries(t *testing.T) {
 	shrinkRetryDelays(t)
 
@@ -108,7 +109,8 @@ func TestRunSingleShot_EmptyOutputErrorsAndRetries(t *testing.T) {
 		t.Errorf("out=%q calls=%d, want \"final answer\"/2", out, calls)
 	}
 
-	// Persistent empty: exhausts the budget, surfacing errCLIEmptyOutput named.
+	// Persistent empty: capped at one retry (not the full shared budget),
+	// surfacing errCLIEmptyOutput named.
 	calls = 0
 	_, err = runSingleShot("opencode cli", nil, batchRetry(transientCLISignatures), func() *exec.Cmd {
 		calls++
@@ -120,8 +122,8 @@ func TestRunSingleShot_EmptyOutputErrorsAndRetries(t *testing.T) {
 	if !strings.Contains(err.Error(), "opencode cli") {
 		t.Errorf("error should name the adapter: %v", err)
 	}
-	if calls != llmRetryAttempts {
-		t.Errorf("calls = %d, want %d", calls, llmRetryAttempts)
+	if calls != cliEmptyMaxRetries+1 {
+		t.Errorf("calls = %d, want %d (empty-success capped at one retry)", calls, cliEmptyMaxRetries+1)
 	}
 }
 
@@ -144,7 +146,8 @@ func TestRunSingleShot_AgenticRunNoRetry(t *testing.T) {
 
 // TestRunSingleShot_CleanToEmptyErrors: kiro's clean transform runs before the
 // empty check, so all-ANSI output (raw-non-empty, cleans to empty) surfaces as
-// errCLIEmptyOutput and is retry-eligible.
+// errCLIEmptyOutput and is retry-eligible — capped at one probe like any
+// empty-success case.
 func TestRunSingleShot_CleanToEmptyErrors(t *testing.T) {
 	shrinkRetryDelays(t)
 	calls := 0
@@ -155,8 +158,8 @@ func TestRunSingleShot_CleanToEmptyErrors(t *testing.T) {
 	if !errors.Is(err, errCLIEmptyOutput) {
 		t.Fatalf("err = %v, want errCLIEmptyOutput", err)
 	}
-	if calls != llmRetryAttempts {
-		t.Errorf("calls = %d, want %d (clean-to-empty is retry-eligible)", calls, llmRetryAttempts)
+	if calls != cliEmptyMaxRetries+1 {
+		t.Errorf("calls = %d, want %d (clean-to-empty retry-eligible, capped at one probe)", calls, cliEmptyMaxRetries+1)
 	}
 }
 

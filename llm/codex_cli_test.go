@@ -2,6 +2,7 @@ package llm
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -234,6 +235,47 @@ func TestParseCodexStream_EmptyFinalMessageErrors(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "codex agent") {
 		t.Errorf("error should name the adapter: %v", err)
+	}
+}
+
+// TestCodexRunError pins the parse-vs-wait error precedence. The empty-output
+// sentinel must not mask a non-zero exit's stderr: when the stream was clean
+// but empty AND the process failed, the wait error (with stderr) wins, so an
+// auth/config failure surfaces its real cause instead of "produced empty
+// output". Every other parse error still beats the wait error.
+func TestCodexRunError(t *testing.T) {
+	empty := fmt.Errorf("codex agent: %w", errCLIEmptyOutput)
+	turnFailed := errors.New("codex agent: turn failed: bad model")
+	waitErr := errors.New("exit status 1")
+
+	// Empty sentinel + non-zero exit: the wait error and its stderr must win.
+	got := codexRunError(empty, waitErr, "Error: not logged in")
+	if got == nil || errors.Is(got, errCLIEmptyOutput) {
+		t.Fatalf("empty+crash surfaced the sentinel, masking stderr: %v", got)
+	}
+	if !strings.Contains(got.Error(), "exit status 1") || !strings.Contains(got.Error(), "not logged in") {
+		t.Errorf("wait error should carry exit status and stderr: %v", got)
+	}
+
+	// Empty sentinel, clean exit: the sentinel is the right answer.
+	if got := codexRunError(empty, nil, ""); !errors.Is(got, errCLIEmptyOutput) {
+		t.Errorf("clean-but-empty should surface the sentinel, got %v", got)
+	}
+
+	// A real parse error (turn.failed) still beats the wait error, even on a
+	// non-zero exit — turn.failed carries the informative message.
+	if got := codexRunError(turnFailed, waitErr, ""); got != turnFailed {
+		t.Errorf("turn.failed should beat the wait error, got %v", got)
+	}
+
+	// Clean parse, clean exit: no error.
+	if got := codexRunError(nil, nil, ""); got != nil {
+		t.Errorf("clean run should return nil, got %v", got)
+	}
+
+	// Clean parse, non-zero exit: the wait error surfaces.
+	if got := codexRunError(nil, waitErr, "boom"); got == nil || !strings.Contains(got.Error(), "boom") {
+		t.Errorf("wait error should surface on clean parse + crash, got %v", got)
 	}
 }
 

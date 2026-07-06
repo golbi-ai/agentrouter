@@ -117,6 +117,15 @@ var transientCLISignatures = []string{
 // so tests can shrink it (resilience_test.shrinkRetryDelays).
 var cliRetryBaseDelay = 2 * time.Second
 
+// cliEmptyMaxRetries caps retries of the empty-success sentinel on batch paths
+// to a single probe, even when the shared transient budget (llmRetryAttempts)
+// is larger. An exit-0-empty completion is near-deterministic: one retry
+// separates a transient blip from a permanent empty result, and further probes
+// only loop against a permanent condition (empty-output-as-provider-error,
+// mirroring gemini's geminiEmptyRetryAttempts one-probe bound). Recognized
+// transient signatures keep the full budget; only the sentinel is capped here.
+const cliEmptyMaxRetries = 1
+
 // cliRetryPolicy configures runSingleShot's bounded transient retry and its
 // empty-success guard. attempts is the total attempt count (1 = single-shot,
 // no retry). transient lists the error-detail substrings treated as
@@ -166,6 +175,7 @@ func runSingleShot(name string, ctx context.Context, policy cliRetryPolicy, buil
 		attempts = 1
 	}
 	var lastErr error
+	emptyRetries := 0
 	for attempt := 1; ; attempt++ {
 		out, err := runSingleShotOnce(name, ctx, policy.clean, build())
 		if err == nil {
@@ -174,6 +184,17 @@ func runSingleShot(name string, ctx context.Context, policy cliRetryPolicy, buil
 		lastErr = err
 		if attempt >= attempts || !isTransientCLIErr(err, policy.transient) {
 			return "", lastErr
+		}
+		// The empty-success sentinel is near-deterministic, so it gets at most
+		// one retry even under the larger shared batch budget: one probe
+		// separates a transient blip from a permanent empty completion and more
+		// only loop against it (cliEmptyMaxRetries). Recognized transient
+		// signatures keep the full budget.
+		if errors.Is(err, errCLIEmptyOutput) {
+			if emptyRetries >= cliEmptyMaxRetries {
+				return "", lastErr
+			}
+			emptyRetries++
 		}
 		delay := retryDelay(attempt, cliRetryBaseDelay)
 		fmt.Fprintf(os.Stderr, "  llm: transient %s failure (attempt %d/%d), retrying in %s: %s\n",

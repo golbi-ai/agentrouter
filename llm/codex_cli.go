@@ -192,19 +192,36 @@ func (c *codexCLI) Run(opts AgentOpts) (*AgentResult, error) {
 	if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {
 		return nil, fmt.Errorf("codex agent: timed out")
 	}
-	// A turn.failed / error event exits non-zero with an empty stderr
-	// (verified live), so the structured parse error is reported before the
-	// generic wait error.
-	if parseErr != nil {
-		return nil, parseErr
-	}
-	if waitErr != nil {
-		return nil, fmt.Errorf("codex agent: %w (stderr: %s)", waitErr, strings.TrimSpace(stderr.String()))
+	if err := codexRunError(parseErr, waitErr, stderr.String()); err != nil {
+		return nil, err
 	}
 	if result.Stats != nil {
 		result.Stats.DurationMS = int(time.Since(start).Milliseconds())
 	}
 	return result, nil
+}
+
+// codexRunError picks the error to surface from a codex agent run given the
+// stream parse result and the process wait result.
+//
+// A turn.failed / error event exits non-zero with an empty stderr (verified
+// live), so a structured parse error is normally reported ahead of the generic
+// wait error — the parsed message is the informative one. The exception is the
+// empty-output sentinel on a non-zero exit: a clean-but-empty stream carrying
+// no final message is better explained by the process's own stderr (e.g. an
+// auth/config failure that emitted only thread.started before exiting 1) than
+// by the generic "produced empty output". Preferring the wait error there keeps
+// the exit status and stderr from being masked — the safe-ordering property
+// empty-output-as-provider-error documents for the wait-first adapters, which
+// codex would otherwise violate by checking the parse error first.
+func codexRunError(parseErr, waitErr error, stderr string) error {
+	if parseErr != nil && !(errors.Is(parseErr, errCLIEmptyOutput) && waitErr != nil) {
+		return parseErr
+	}
+	if waitErr != nil {
+		return fmt.Errorf("codex agent: %w (stderr: %s)", waitErr, strings.TrimSpace(stderr))
+	}
+	return parseErr
 }
 
 // codexEvent is one JSONL line of `codex exec --json` output. Schema

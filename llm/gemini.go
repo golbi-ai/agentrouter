@@ -176,9 +176,12 @@ func (g *gemini) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("gemini: marshal request: %w", err)
 	}
-	start := time.Now()
 	var lastErr error
 	for attempt := 1; ; attempt++ {
+		// Time each attempt independently so a request that recovers on the
+		// retry reports only the winning attempt's duration, not the failed
+		// probe plus backoff.
+		start := time.Now()
 		resp, err := g.completeOnce(ctx, body, start)
 		if err == nil {
 			return resp, nil
