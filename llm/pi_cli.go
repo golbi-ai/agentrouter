@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -77,22 +76,23 @@ var (
 	_ Runner   = (*piCLI)(nil)
 )
 
-// NewPiCLI returns a pi CLI provider. model may be empty to defer to the
-// DECIDE_MODEL env var; if both are empty, --model is omitted and pi uses
-// its own configured default. Models are provider-prefixed in pi's
-// namespace (e.g. "openrouter/deepseek/deepseek-v4-flash").
+// NewPiCLI returns a pi CLI provider. model may be empty; the caller resolves
+// any override (e.g. DECIDE_MODEL) and passes it in explicitly — pkg/llm
+// reads no environment variables. When empty, --model is omitted and pi uses
+// its own configured default. Models are provider-prefixed in pi's namespace
+// (e.g. "openrouter/deepseek/deepseek-v4-flash").
 func NewPiCLI(model string) Provider {
 	return &piCLI{model: model}
 }
 
+// resolveModel applies explicit-per-call-beats-constructor precedence: the
+// caller's per-Run override (explicit) wins, else this provider's
+// constructor model.
 func (p *piCLI) resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if p.model != "" {
-		return p.model
-	}
-	return os.Getenv(EnvModel)
+	return p.model
 }
 
 // buildArgs assembles the pi argument list. The prompt is never an

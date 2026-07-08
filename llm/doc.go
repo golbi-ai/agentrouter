@@ -22,6 +22,35 @@
 // types are unexported, so callers depend only on Provider (or the narrower
 // Completer / Streamer).
 //
+// # Agentic runs
+//
+// Agent-CLI providers (claude, agy, opencode, codex, cursor, pi, kiro)
+// additionally implement Runner, a third surface alongside Completer and
+// Streamer for multi-turn, tool-using invocations — obtained the same way,
+// through the provider's constructor. FakeRunner is a supported public test
+// double for Runner: construct it, set Response or Err, and pass it wherever
+// a Runner is expected to exercise Runner-dependent code without spawning a
+// subprocess.
+//
+// # Raw claude invocation
+//
+// Opts, Run, BuildArgs, and ClaudeEnv are a lower-level, documented escape
+// hatch for callers that need full control over a claude CLI invocation —
+// building the exact argument list, managing the subprocess environment, and
+// owning the process lifecycle — instead of going through Provider/Runner.
+// ErrNoOutput is a stable, errors.Is-able sentinel wrapped into the error
+// from a claude exit that produced no diagnosable output.
+//
+// # Model resolution
+//
+// pkg/llm reads no environment variables for model configuration — env vars
+// are application policy, not a library concern. Every claude invocation
+// without an explicit per-call model (and, for agent-CLI providers, without
+// a constructor-time model) resolves to a built-in default. Callers that
+// want an operator-facing override (decide's DECIDE_MODEL, for example)
+// resolve it themselves and pass the result in explicitly at construction
+// or per call (see decide-model-env-var-override).
+//
 // # Caching
 //
 // Caching is always on and is a provider responsibility, not a caller concern.

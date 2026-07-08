@@ -8,7 +8,6 @@ import (
 )
 
 func TestCursorBuildArgs(t *testing.T) {
-	t.Setenv(EnvModel, "")
 	c := &cursorCLI{model: "composer-2.5-fast"}
 
 	// Batch posture: read-only ask mode, no --force.
@@ -57,16 +56,19 @@ func TestCursorBuildArgs(t *testing.T) {
 	}
 }
 
-func TestCursorBuildArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModel, "claude-opus-4-8-high")
-	c := &cursorCLI{}
+// TestCursorBuildArgs_ConstructorModel pins that the constructor's model
+// fills in --model when no explicit (per-call) model is set, and that the
+// explicit model still wins when both are set. pkg/llm reads no environment
+// variables for this — a caller-side override (e.g. decide's DECIDE_MODEL)
+// is resolved by the caller and passed to NewCursorCLI explicitly.
+func TestCursorBuildArgs_ConstructorModel(t *testing.T) {
+	c := &cursorCLI{model: "claude-opus-4-8-high"}
 	if joined := strings.Join(c.buildArgs("text", false, ""), " "); !strings.Contains(joined, "--model claude-opus-4-8-high") {
-		t.Errorf("env-var model not applied: %s", joined)
+		t.Errorf("constructor model not applied: %s", joined)
 	}
 
-	c.model = "explicit-model"
-	if joined := strings.Join(c.buildArgs("text", false, ""), " "); !strings.Contains(joined, "--model explicit-model") {
-		t.Errorf("constructor model should beat env var: %s", joined)
+	if joined := strings.Join(c.buildArgs("text", false, "explicit-model"), " "); !strings.Contains(joined, "--model explicit-model") {
+		t.Errorf("explicit model should beat constructor model: %s", joined)
 	}
 }
 

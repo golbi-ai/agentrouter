@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 )
@@ -70,21 +69,22 @@ var (
 	_ Runner   = (*cursorCLI)(nil)
 )
 
-// NewCursorCLI returns a Cursor CLI provider. model may be empty to defer to
-// the DECIDE_MODEL env var; if both are empty, --model is omitted and
+// NewCursorCLI returns a Cursor CLI provider. model may be empty; the caller
+// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
+// pkg/llm reads no environment variables. When empty, --model is omitted and
 // cursor-agent uses the account's configured default model.
 func NewCursorCLI(model string) Provider {
 	return &cursorCLI{model: model}
 }
 
+// resolveModel applies explicit-per-call-beats-constructor precedence: the
+// caller's per-Run override (explicit) wins, else this provider's
+// constructor model.
 func (c *cursorCLI) resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if c.model != "" {
-		return c.model
-	}
-	return os.Getenv(EnvModel)
+	return c.model
 }
 
 // buildArgs assembles the cursor-agent argument list. The prompt is never an

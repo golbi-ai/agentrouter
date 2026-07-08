@@ -34,7 +34,7 @@ func TestNewOpenAI(t *testing.T) {
 
 	// apiKey is optional (local endpoints); options apply.
 	p, err := NewOpenAI("http://localhost:11434/v1", "", "llama3",
-		WithRouteProvider("DeepSeek"), WithReasoningEffort("high"), WithStripThinkTags())
+		WithRouteProvider("DeepSeek"), WithStripThinkTags())
 	if err != nil || p == nil {
 		t.Fatalf("NewOpenAI = (%v, %v), want provider", p, err)
 	}
@@ -42,7 +42,7 @@ func TestNewOpenAI(t *testing.T) {
 	if !ok {
 		t.Fatalf("provider = %T, want *openAI", p)
 	}
-	if o.routeProvider != "DeepSeek" || o.reasoningEffort != "high" || !o.stripThinkTags {
+	if o.routeProvider != "DeepSeek" || !o.stripThinkTags {
 		t.Errorf("options not applied: %+v", o)
 	}
 }

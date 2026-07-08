@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -71,22 +70,24 @@ var (
 	_ Runner   = (*kiroCLI)(nil)
 )
 
-// NewKiroCLI returns a Kiro CLI provider. model may be empty to defer to the
-// DECIDE_MODEL env var; if both are empty, --model is omitted and kiro uses
-// its own configured default. Model ids are kiro's own catalog names (e.g.
-// "deepseek-3.2", "claude-haiku-4.5" — see `kiro-cli chat --list-models`).
+// NewKiroCLI returns a Kiro CLI provider. model may be empty; the caller
+// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
+// pkg/llm reads no environment variables. When empty, --model is omitted and
+// kiro uses its own configured default. Model ids are kiro's own catalog
+// names (e.g. "deepseek-3.2", "claude-haiku-4.5" — see `kiro-cli chat
+// --list-models`).
 func NewKiroCLI(model string) Provider {
 	return &kiroCLI{model: model}
 }
 
+// resolveModel applies explicit-per-call-beats-constructor precedence: the
+// caller's per-Run override (explicit) wins, else this provider's
+// constructor model.
 func (k *kiroCLI) resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if k.model != "" {
-		return k.model
-	}
-	return os.Getenv(EnvModel)
+	return k.model
 }
 
 // buildArgs assembles the `kiro-cli chat` argument list. The prompt is never

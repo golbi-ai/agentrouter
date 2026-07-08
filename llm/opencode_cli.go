@@ -88,11 +88,12 @@ func WithOpencodeBridgeKey(envVar, key string) OpencodeOption {
 	}
 }
 
-// NewOpencodeCLI returns an opencode CLI provider. model may be empty to
-// defer to the DECIDE_MODEL env var; if both are empty, -m is omitted and
-// opencode uses its own configured default. Models are provider-prefixed in
-// opencode's namespace (e.g. "openrouter/deepseek/deepseek-v4-flash",
-// "anthropic/claude-opus-4-8").
+// NewOpencodeCLI returns an opencode CLI provider. model may be empty; the
+// caller resolves any override (e.g. DECIDE_MODEL) and passes it in
+// explicitly — pkg/llm reads no environment variables. When empty, -m is
+// omitted and opencode uses its own configured default. Models are
+// provider-prefixed in opencode's namespace (e.g.
+// "openrouter/deepseek/deepseek-v4-flash", "anthropic/claude-opus-4-8").
 func NewOpencodeCLI(model string, opts ...OpencodeOption) Provider {
 	o := &opencodeCLI{model: model}
 	for _, opt := range opts {
@@ -122,14 +123,14 @@ func opencodeBinary() string {
 	return p
 }
 
+// resolveModel applies explicit-per-call-beats-constructor precedence: the
+// caller's per-Run override (explicit) wins, else this provider's
+// constructor model.
 func (o *opencodeCLI) resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if o.model != "" {
-		return o.model
-	}
-	return os.Getenv(EnvModel)
+	return o.model
 }
 
 // buildArgs assembles the `opencode run` argument list. The prompt is never

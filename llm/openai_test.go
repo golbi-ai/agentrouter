@@ -27,7 +27,7 @@ func TestStripThinkTags(t *testing.T) {
 }
 
 func TestOpenAIBuildRequest(t *testing.T) {
-	o := &openAI{model: "m", routeProvider: "DeepSeek", reasoningEffort: "high"}
+	o := &openAI{model: "m", routeProvider: "DeepSeek"}
 	req := Request{
 		System:    "sys",
 		Messages:  []Message{{RoleUser, "u1"}, {RoleAssistant, "a1"}, {RoleUser, "u2"}},
@@ -46,9 +46,6 @@ func TestOpenAIBuildRequest(t *testing.T) {
 	}
 	if out.Provider == nil || len(out.Provider.Order) != 1 || out.Provider.Order[0] != "DeepSeek" || out.Provider.AllowFallbacks {
 		t.Errorf("provider routing = %+v", out.Provider)
-	}
-	if out.Reasoning == nil || out.Reasoning.Effort != "high" {
-		t.Errorf("reasoning = %+v", out.Reasoning)
 	}
 
 	out2 := o.buildRequest(Request{Messages: []Message{{RoleUser, "x"}}}, false)

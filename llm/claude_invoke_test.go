@@ -9,30 +9,16 @@ import (
 	"testing"
 )
 
+// TestResolveModel pins that resolveModel is a pure explicit-else-default
+// step: pkg/llm reads no environment variables for model configuration — a
+// caller-side override (e.g. decide's DECIDE_MODEL) is resolved by the
+// caller before Opts.Model reaches this package (decide-model-env-var-override).
 func TestResolveModel(t *testing.T) {
-	t.Setenv(EnvModel, "")
-	if got := ResolveModel(""); got != DefaultModel {
-		t.Errorf("ResolveModel(\"\") = %q, want default %q", got, DefaultModel)
+	if got := resolveModel(""); got != defaultModel {
+		t.Errorf("resolveModel(\"\") = %q, want default %q", got, defaultModel)
 	}
-	if got := ResolveModel("opus"); got != "opus" {
-		t.Errorf("ResolveModel(explicit) = %q, want %q", got, "opus")
-	}
-
-	t.Setenv(EnvModel, "haiku")
-	if got := ResolveModel(""); got != "haiku" {
-		t.Errorf("ResolveModel(\"\") with env = %q, want %q", got, "haiku")
-	}
-	// An explicit per-call model always beats the env var.
-	if got := ResolveModel("opus"); got != "opus" {
-		t.Errorf("ResolveModel(explicit) with env = %q, want %q", got, "opus")
-	}
-}
-
-func TestBuildArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModel, "haiku")
-	args := BuildArgs(Opts{Prompt: "hello"})
-	if !containsArg(args, "haiku") {
-		t.Errorf("args %v should contain env-var model %q", args, "haiku")
+	if got := resolveModel("opus"); got != "opus" {
+		t.Errorf("resolveModel(explicit) = %q, want %q", got, "opus")
 	}
 }
 
@@ -130,10 +116,6 @@ func TestCliExitError(t *testing.T) {
 }
 
 func TestBuildArgs(t *testing.T) {
-	// Pin the override away so the default-model assertions hold regardless
-	// of the developer's environment.
-	t.Setenv(EnvModel, "")
-
 	tests := []struct {
 		name string
 		opts Opts
@@ -144,7 +126,11 @@ func TestBuildArgs(t *testing.T) {
 			name: "default stdin prompt",
 			opts: Opts{Prompt: "hello"},
 			// The literal pins the default: opus[1m] keeps the 1M context
-			// window on subscription-window billing (issue #111).
+			// window on subscription-window billing (issue #111). defaultModel
+			// is intentionally unexported (pkg-llm-vendor-neutral-extraction-prep),
+			// so internal/cli/llmrun.go's claudeDefaultModelHint duplicates this
+			// literal for its DECIDE_MODEL override notice text — if this literal
+			// ever changes, that constant must change too (decide-model-env-var-override).
 			want: []string{"--print", "--model", "opus[1m]"},
 			deny: []string{"-p"},
 		},
@@ -361,7 +347,7 @@ func TestUsageTotalInputTokens(t *testing.T) {
 }
 
 func TestApplyBatchPolicy_ForcesIsolation(t *testing.T) {
-	// Batch entry points (Run, RunJSON) must force IsolateSettings = true
+	// Batch entry points (Run, runJSON) must force IsolateSettings = true
 	// regardless of what the caller passed, so subprocess claude calls do
 	// not inherit user-level settings or hooks.
 	got := applyBatchPolicy(Opts{Prompt: "hello"})
@@ -374,7 +360,7 @@ func TestApplyBatchPolicy_ForcesIsolation(t *testing.T) {
 	}
 }
 
-func TestBuildArgs_RunJSON(t *testing.T) {
+func TestBuildArgs_JSONOutputFormat(t *testing.T) {
 	args := BuildArgs(Opts{Prompt: "hello", OutputFormat: "json"})
 	hasJSON := false
 	hasPrint := false
@@ -396,18 +382,19 @@ func TestBuildArgs_RunJSON(t *testing.T) {
 
 // TestCLIJSONSchema invokes the real Claude CLI and validates that the JSON
 // envelope contains every field Stats/Usage depend on. Gated behind
-// DECIDE_INTEGRATION=1 so it never runs in normal go test or CI.
+// DECIDE_INTEGRATION=1 (or its AGENTROUTER_INTEGRATION=1 alias) so it never
+// runs in normal go test or CI.
 func TestCLIJSONSchema(t *testing.T) {
-	if os.Getenv("DECIDE_INTEGRATION") != "1" {
-		t.Skip("set DECIDE_INTEGRATION=1 to run live CLI tests")
+	if os.Getenv("DECIDE_INTEGRATION") != "1" && os.Getenv("AGENTROUTER_INTEGRATION") != "1" {
+		t.Skip("set DECIDE_INTEGRATION=1 or AGENTROUTER_INTEGRATION=1 to run live CLI tests")
 	}
 	if _, err := exec.LookPath("claude"); err != nil {
 		t.Skip("claude CLI not on PATH")
 	}
 
-	r, err := RunJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
+	r, err := runJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
 	if err != nil {
-		t.Fatalf("RunJSON: %v", err)
+		t.Fatalf("runJSON: %v", err)
 	}
 
 	if r.Text == "" {

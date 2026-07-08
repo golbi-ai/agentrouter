@@ -15,7 +15,6 @@ func TestNewKiroCLI(t *testing.T) {
 }
 
 func TestKiroBuildArgs(t *testing.T) {
-	t.Setenv(EnvModel, "")
 	k := &kiroCLI{model: "deepseek-3.2"}
 	joined := strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
 	for _, want := range []string{
@@ -57,18 +56,21 @@ func TestKiroBuildArgs(t *testing.T) {
 	}
 }
 
-func TestKiroBuildArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModel, "minimax-m2.5")
-	k := &kiroCLI{}
+// TestKiroBuildArgs_ConstructorModel pins that the constructor's model fills
+// in --model when no explicit (per-call) model is set, and that the
+// explicit model still wins when both are set. pkg/llm reads no environment
+// variables for this — a caller-side override (e.g. decide's DECIDE_MODEL)
+// is resolved by the caller and passed to NewKiroCLI explicitly.
+func TestKiroBuildArgs_ConstructorModel(t *testing.T) {
+	k := &kiroCLI{model: "minimax-m2.5"}
 	joined := strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
 	if !strings.Contains(joined, "--model minimax-m2.5") {
-		t.Errorf("env-var model not applied: %s", joined)
+		t.Errorf("constructor model not applied: %s", joined)
 	}
 
-	k.model = "explicit-model"
-	joined = strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
+	joined = strings.Join(k.buildArgs(kiroBatchTrust, "explicit-model"), " ")
 	if !strings.Contains(joined, "--model explicit-model") {
-		t.Errorf("constructor model should beat env var: %s", joined)
+		t.Errorf("explicit model should beat constructor model: %s", joined)
 	}
 }
 

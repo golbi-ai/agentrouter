@@ -9,7 +9,6 @@ import (
 )
 
 func TestOpencodeBuildArgs(t *testing.T) {
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{model: "openrouter/deepseek/deepseek-v4-flash"}
 	joined := strings.Join(o.buildArgs("json", ""), " ")
 	for _, want := range []string{
@@ -42,11 +41,23 @@ func TestOpencodeBuildArgs(t *testing.T) {
 	}
 }
 
+// TestOpencodeBuildArgs_ConstructorModel pins that the constructor's model
+// fills in -m when no explicit (per-call) model is set. pkg/llm reads no
+// environment variables for this — a caller-side override (e.g. decide's
+// DECIDE_MODEL) is resolved by the caller and passed to NewOpencodeCLI
+// explicitly.
+func TestOpencodeBuildArgs_ConstructorModel(t *testing.T) {
+	o := &opencodeCLI{model: "openrouter/constructor-model"}
+	joined := strings.Join(o.buildArgs("", ""), " ")
+	if !strings.Contains(joined, "-m openrouter/constructor-model") {
+		t.Errorf("constructor model not honored: %s", joined)
+	}
+}
+
 // TestOpencodeRunArgs_DirPinsWorkspace guards the --dir flag: opencode
 // resolves its workspace via project detection and ignores the process cwd
 // (verified live), so agent runs must pin it explicitly.
 func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 	args := o.buildArgs("json", "")
 	args = append(args, "--dir", `C:\work\repo`)
@@ -61,7 +72,6 @@ func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
 // completions, so Request.Cwd must surface as --dir (and be absent when no
 // Cwd is set — the inherit-CWD default).
 func TestOpencodeBatchArgs_CwdPinsWorkspace(t *testing.T) {
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 
 	joined := strings.Join(o.batchArgs(Request{Cwd: `C:\work\repo`}), " ")
