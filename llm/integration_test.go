@@ -3,11 +3,12 @@
 // Integration tests make real provider calls. They are gated behind the
 // `integration` build tag so they never run in the default unit suite:
 //
-//	go test -tags integration ./pkg/llm/
+//	go test -tags integration ./llm/
 //
 // Each test skips unless its precondition is met: ClaudeCLI needs the claude
 // binary in PATH; the OpenAI-compatible test needs OPENROUTER_API_KEY (a :free
-// model costs nothing per token); Anthropic needs ANTHROPIC_API_KEY.
+// model costs nothing per token); Anthropic needs ANTHROPIC_API_KEY; Gemini
+// needs GEMINI_API_KEY.
 package llm_test
 
 import (
@@ -260,11 +261,11 @@ func TestIntegrationAnthropic(t *testing.T) {
 }
 
 func TestIntegrationGemini(t *testing.T) {
-	key := os.Getenv("DECIDE_GEMINI_API_KEY")
+	key := os.Getenv("GEMINI_API_KEY")
 	if key == "" {
-		t.Skip("DECIDE_GEMINI_API_KEY not set")
+		t.Skip("GEMINI_API_KEY not set")
 	}
-	model := os.Getenv("DECIDE_GEMINI_MODEL")
+	model := os.Getenv("GEMINI_MODEL")
 	if model == "" {
 		model = "gemini-3.1-flash-lite"
 	}

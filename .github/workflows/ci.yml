@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - run: go vet ./...
+      - run: go test -race ./...
+
+      # Cross-compile sanity: this module is a pure library (no main
+      # package), so there is nothing to -o a binary from — `go build ./...`
+      # is enough to catch Windows-specific compile breakage (e.g. path
+      # handling) without a native windows-latest runner.
+      - run: GOOS=windows GOARCH=amd64 go build ./...
+
+  integration:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # Real provider round-trips, gated by the `integration` build tag. Each
+      # test skips unless its precondition holds, so this job passes even with
+      # no secrets set. In CI: the OpenAI-compatible test runs when
+      # OPENROUTER_API_KEY is set (a :free model costs nothing per token);
+      # ClaudeCLI skips (no claude binary on the runner), Anthropic skips
+      # unless ANTHROPIC_API_KEY is also set, and the live claude CLI tests
+      # additionally require DECIDE_INTEGRATION=1 or AGENTROUTER_INTEGRATION=1.
+      # Secrets are unavailable to fork PRs, so this effectively runs on
+      # same-repo branches.
+      - run: go test -tags integration -run TestIntegration -v ./llm/
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  decisions:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Full history: `dr` verifies that superseded/merged decisions have a
+      # deletion commit reachable from HEAD; a shallow clone would falsely
+      # fail the deletion-reachability check.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # golbi-ai/decide (the tool's source) is a private repo, but its
+      # releases and install script are public, so no token is needed here.
+      # No setup-go either: the installer ships a prebuilt binary.
+      - name: Install decide CLI
+        run: |
+          curl -fsSL https://decide.golbi.ai/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - run: decide dr
