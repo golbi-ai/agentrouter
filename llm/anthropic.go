@@ -46,6 +46,7 @@ func NewAnthropic(apiKey, model string) (Provider, error) {
 type anthropicReq struct {
 	Model        string             `json:"model"`
 	MaxTokens    int                `json:"max_tokens"`
+	Temperature  *float64           `json:"temperature,omitempty"`
 	Stream       bool               `json:"stream,omitempty"`
 	CacheControl *anthropicCacheCC  `json:"cache_control,omitempty"`
 	System       []anthropicBlock   `json:"system,omitempty"`
@@ -84,6 +85,7 @@ func (a *anthropic) buildRequest(req Request, stream bool) anthropicReq {
 	out := anthropicReq{
 		Model:        a.model,
 		MaxTokens:    maxTokens,
+		Temperature:  req.Temperature,
 		Stream:       stream,
 		CacheControl: &anthropicCacheCC{Type: "ephemeral"},
 		Messages:     toAnthropicMessages(req.Messages),

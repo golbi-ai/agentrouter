@@ -58,6 +58,9 @@ func cursorEnv() []string {
 // working directory (verified via a live file-write probe), so cmd.Dir binds
 // it — no --workspace flag needed. There is no --append-system-prompt
 // analogue; SystemPrompt is prepended to UserPrompt as plain text.
+//
+// cursor-agent exposes no sampling-control flag; Request.Temperature is
+// ignored and every call samples at the vendor default.
 type cursorCLI struct {
 	model string
 }

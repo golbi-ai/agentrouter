@@ -35,7 +35,9 @@ const cliDefaultSystem = "You are a helpful assistant."
 //
 // For API parity and reproducibility every call disables tools, MCP servers,
 // skills, and user-level settings (hooks). MaxTokens has no CLI equivalent
-// and is ignored (model default).
+// and is ignored (model default). The claude CLI likewise exposes no
+// sampling-control flag; Request.Temperature is ignored and every call
+// samples at the vendor default.
 //
 // Putting the stable prefix in the system prompt means a multi-turn history
 // is rendered as system context rather than discrete turns — a fidelity

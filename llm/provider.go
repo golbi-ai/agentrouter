@@ -37,6 +37,17 @@ type Request struct {
 	// equivalent flag and ignores it (uses the model default).
 	MaxTokens int
 
+	// Temperature sets the sampling temperature; nil means the provider
+	// default. Honored by the Anthropic, OpenAI, and Gemini HTTP providers
+	// (set on the wire request only when non-nil, matching the Stats-pointer
+	// idiom used elsewhere on Request/Response). Agent-CLI providers
+	// (ClaudeCLI, opencode, codex, cursor, pi, kiro, agy) have no exposed
+	// sampling-control flag and ignore it, sampling at the vendor default.
+	// A universal per-call sampling parameter, unlike provider-specific
+	// tuning (route provider, reasoning effort), which stays a
+	// construction-time option.
+	Temperature *float64
+
 	// Cwd is the working directory for CLI-backed providers' subprocesses.
 	// Empty means inherit the decide process CWD (the pre-existing behavior,
 	// correct for direct CLI invocations, which run inside the target repo).

@@ -38,6 +38,9 @@ func agyEnv() []string {
 //
 // Provider usage (Complete / Stream) follows the same single-shot pattern:
 // the full request text is passed as the --print argument.
+//
+// agy exposes no sampling-control flag; Request.Temperature is ignored and
+// every call samples at the vendor default.
 type agyCLI struct {
 	model string
 }

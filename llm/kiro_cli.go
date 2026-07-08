@@ -59,6 +59,9 @@ const (
 // SGR), so cleanKiroOutput strips ANSI itself rather than relying on env
 // vars. The "Credits: … Time: …" usage footer was observed on stderr, not
 // stdout; a tolerant last-line strip is kept as version-drift protection.
+//
+// kiro-cli exposes no sampling-control flag; Request.Temperature is ignored
+// and every call samples at the vendor default.
 type kiroCLI struct {
 	model string
 }

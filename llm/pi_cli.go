@@ -65,6 +65,9 @@ func piEnv() []string {
 // cmd.Dir — no directory flag exists or is needed. Note for Windows: pi's
 // bash tool requires a bash on PATH (e.g. Git Bash); without one, agent
 // runs that shell out will report tool errors.
+//
+// pi exposes no sampling-control flag; Request.Temperature is ignored and
+// every call samples at the vendor default.
 type piCLI struct {
 	model string
 }
