@@ -126,7 +126,11 @@ func TestBuildArgs(t *testing.T) {
 			name: "default stdin prompt",
 			opts: Opts{Prompt: "hello"},
 			// The literal pins the default: opus[1m] keeps the 1M context
-			// window on subscription-window billing (issue #111).
+			// window on subscription-window billing (issue #111). defaultModel
+			// is intentionally unexported (pkg-llm-vendor-neutral-extraction-prep),
+			// so internal/cli/llmrun.go's claudeDefaultModelHint duplicates this
+			// literal for its DECIDE_MODEL override notice text — if this literal
+			// ever changes, that constant must change too (decide-model-env-var-override).
 			want: []string{"--print", "--model", "opus[1m]"},
 			deny: []string{"-p"},
 		},
