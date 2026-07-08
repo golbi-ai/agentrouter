@@ -423,7 +423,7 @@ func TestUsageTotalInputTokens(t *testing.T) {
 }
 
 func TestApplyBatchPolicy_ForcesIsolation(t *testing.T) {
-	// Batch entry points (Run, RunJSON) must force IsolateSettings = true
+	// Batch entry points (Run, runJSON) must force IsolateSettings = true
 	// regardless of what the caller passed, so subprocess claude calls do
 	// not inherit user-level settings or hooks.
 	got := applyBatchPolicy(Opts{Prompt: "hello"})
@@ -436,7 +436,7 @@ func TestApplyBatchPolicy_ForcesIsolation(t *testing.T) {
 	}
 }
 
-func TestBuildArgs_RunJSON(t *testing.T) {
+func TestBuildArgs_JSONOutputFormat(t *testing.T) {
 	args := BuildArgs(Opts{Prompt: "hello", OutputFormat: "json"})
 	hasJSON := false
 	hasPrint := false
