@@ -59,7 +59,9 @@ const (
 // floor. AllowedTools is not mapped; the permission posture above is the
 // tool gate. Settings isolation: user-level opencode config still merges
 // (accepted limitation); repo-level config is honored deliberately since
-// propagate runs in the user's repo.
+// propagate runs in the user's repo. The `opencode run` CLI exposes no
+// sampling-control flag; Request.Temperature is ignored and every call
+// samples at the vendor default.
 type opencodeCLI struct {
 	model        string
 	bridgeEnvVar string
@@ -269,12 +271,12 @@ type opencodeEvent struct {
 type opencodePart struct {
 	Type      string            `json:"type"`
 	MessageID string            `json:"messageID"`
-	Text      string            `json:"text"`      // type "text"
-	Tool      string            `json:"tool"`      // type "tool"
-	State     opencodeToolState `json:"state"`     // type "tool"
-	Reason    string            `json:"reason"`    // type "step-finish"
-	Cost      float64           `json:"cost"`      // type "step-finish"
-	Tokens    *opencodeTokens   `json:"tokens"`    // type "step-finish"
+	Text      string            `json:"text"`   // type "text"
+	Tool      string            `json:"tool"`   // type "tool"
+	State     opencodeToolState `json:"state"`  // type "tool"
+	Reason    string            `json:"reason"` // type "step-finish"
+	Cost      float64           `json:"cost"`   // type "step-finish"
+	Tokens    *opencodeTokens   `json:"tokens"` // type "step-finish"
 }
 
 type opencodeToolState struct {

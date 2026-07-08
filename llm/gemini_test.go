@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,7 +53,44 @@ func TestGeminiBuildRequest(t *testing.T) {
 		t.Error("system instruction set on empty system")
 	}
 	if out2.GenerationConfig != nil {
-		t.Error("generation config set on zero MaxTokens")
+		t.Error("generation config set on zero MaxTokens and nil Temperature")
+	}
+
+	zero := 0.0
+	out3 := g.buildRequest(Request{Messages: []Message{{RoleUser, "x"}}, Temperature: &zero})
+	if out3.GenerationConfig == nil || out3.GenerationConfig.Temperature == nil || *out3.GenerationConfig.Temperature != 0 {
+		t.Errorf("generation config = %+v, want temperature pointer to 0", out3.GenerationConfig)
+	}
+	if out3.GenerationConfig.MaxOutputTokens != 0 {
+		t.Errorf("MaxOutputTokens = %d, want 0 (unset by Temperature-only request)", out3.GenerationConfig.MaxOutputTokens)
+	}
+}
+
+// TestGeminiCompleteSendsTemperature asserts the marshaled HTTP request body
+// carries "temperature":0 in generationConfig for a request with
+// Temperature=&zero.
+func TestGeminiCompleteSendsTemperature(t *testing.T) {
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`))
+	}))
+	defer srv.Close()
+	g := &gemini{apiKey: "k", baseURL: srv.URL, model: "gm"}
+
+	zero := 0.0
+	if _, err := g.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}, Temperature: &zero}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if !strings.Contains(string(body), `"temperature":0`) {
+		t.Errorf("request body = %s, want it to contain \"temperature\":0", body)
+	}
+
+	if _, err := g.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if strings.Contains(string(body), `"temperature"`) {
+		t.Errorf("request body = %s, want no temperature key for nil Request.Temperature", body)
 	}
 }
 

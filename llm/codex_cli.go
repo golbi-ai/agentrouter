@@ -57,6 +57,10 @@ const (
 // agent runs do not, keeping codex's trusted-directory posture — a non-git
 // cwd aborts with "Not inside a trusted directory" before any model call
 // (verified live), and propagate always runs at a git root.
+//
+// codex exposes no sampling-temperature flag (its `-c key=value` config
+// overrides tune reasoning effort, not classic sampling); Request.Temperature
+// is ignored and every call samples at the vendor default.
 type codexCLI struct {
 	model string
 }

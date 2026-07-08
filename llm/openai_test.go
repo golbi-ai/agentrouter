@@ -2,8 +2,10 @@ package llm
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -55,6 +57,42 @@ func TestOpenAIBuildRequest(t *testing.T) {
 	}
 	if out2.Messages[0].Role != "user" {
 		t.Errorf("first message = %q, want user (no system)", out2.Messages[0].Role)
+	}
+	if out2.Temperature != nil {
+		t.Errorf("Temperature = %v, want nil for unset Request.Temperature", out2.Temperature)
+	}
+
+	zero := 0.0
+	out3 := o.buildRequest(Request{Messages: []Message{{RoleUser, "x"}}, Temperature: &zero}, false)
+	if out3.Temperature == nil || *out3.Temperature != 0 {
+		t.Errorf("Temperature = %v, want pointer to 0", out3.Temperature)
+	}
+}
+
+// TestOpenAICompleteSendsTemperature asserts the marshaled HTTP request body
+// carries "temperature":0 for a request with Temperature=&zero.
+func TestOpenAICompleteSendsTemperature(t *testing.T) {
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.Write([]byte(`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	o := &openAI{apiKey: "sk-test", baseURL: srv.URL, model: "m"}
+
+	zero := 0.0
+	if _, err := o.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}, Temperature: &zero}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if !strings.Contains(string(body), `"temperature":0`) {
+		t.Errorf("request body = %s, want it to contain \"temperature\":0", body)
+	}
+
+	if _, err := o.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if strings.Contains(string(body), `"temperature"`) {
+		t.Errorf("request body = %s, want no temperature key for nil Request.Temperature", body)
 	}
 }
 

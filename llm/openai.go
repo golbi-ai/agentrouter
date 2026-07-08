@@ -72,6 +72,7 @@ type openaiReq struct {
 	Model         string               `json:"model"`
 	Messages      []openaiMessage      `json:"messages"`
 	MaxTokens     int                  `json:"max_tokens,omitempty"`
+	Temperature   *float64             `json:"temperature,omitempty"`
 	Stream        bool                 `json:"stream,omitempty"`
 	StreamOptions *openaiStreamOptions `json:"stream_options,omitempty"`
 	Provider      *openaiRoute         `json:"provider,omitempty"`
@@ -128,10 +129,11 @@ func (o *openAI) buildRequest(req Request, stream bool) openaiReq {
 		msgs = append(msgs, openaiMessage{Role: string(m.Role), Content: m.Content})
 	}
 	out := openaiReq{
-		Model:     o.model,
-		Messages:  msgs,
-		MaxTokens: req.MaxTokens,
-		Stream:    stream,
+		Model:       o.model,
+		Messages:    msgs,
+		MaxTokens:   req.MaxTokens,
+		Temperature: req.Temperature,
+		Stream:      stream,
 	}
 	if stream {
 		out.StreamOptions = &openaiStreamOptions{IncludeUsage: true}

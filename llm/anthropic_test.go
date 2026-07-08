@@ -2,8 +2,10 @@ package llm
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -47,6 +49,53 @@ func TestBuildRequestTopLevelCacheControl(t *testing.T) {
 	// Automatic caching: a single top-level cache_control, no per-block markup.
 	if out.CacheControl == nil || out.CacheControl.Type != "ephemeral" {
 		t.Errorf("top-level cache_control = %+v, want ephemeral", out.CacheControl)
+	}
+}
+
+// TestBuildRequestTemperature pins the nil-means-default idiom at the
+// buildRequest layer: a nil Request.Temperature carries no wire value, and a
+// set-but-zero pointer (review's temperature-0 pin) round-trips unchanged.
+func TestBuildRequestTemperature(t *testing.T) {
+	a := &anthropic{model: "m"}
+
+	out := a.buildRequest(Request{Messages: []Message{{RoleUser, "hi"}}}, false)
+	if out.Temperature != nil {
+		t.Errorf("Temperature = %v, want nil for unset Request.Temperature", out.Temperature)
+	}
+
+	zero := 0.0
+	out2 := a.buildRequest(Request{Messages: []Message{{RoleUser, "hi"}}, Temperature: &zero}, false)
+	if out2.Temperature == nil || *out2.Temperature != 0 {
+		t.Errorf("Temperature = %v, want pointer to 0", out2.Temperature)
+	}
+}
+
+// TestAnthropicCompleteSendsTemperature asserts the marshaled HTTP request
+// body carries "temperature":0 for a request with Temperature=&zero, and
+// carries no "temperature" key at all when Temperature is nil (provider
+// default) — the wire-level contract review's temperature-0 pin depends on.
+func TestAnthropicCompleteSendsTemperature(t *testing.T) {
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.Write([]byte(`{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{}}`))
+	}))
+	defer srv.Close()
+	a := &anthropic{apiKey: "k", baseURL: srv.URL, model: "m"}
+
+	zero := 0.0
+	if _, err := a.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}, Temperature: &zero}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if !strings.Contains(string(body), `"temperature":0`) {
+		t.Errorf("request body = %s, want it to contain \"temperature\":0", body)
+	}
+
+	if _, err := a.Complete(context.Background(), Request{Messages: []Message{{RoleUser, "hi"}}}); err != nil {
+		t.Fatalf("Complete = %v", err)
+	}
+	if strings.Contains(string(body), `"temperature"`) {
+		t.Errorf("request body = %s, want no temperature key for nil Request.Temperature", body)
 	}
 }
 

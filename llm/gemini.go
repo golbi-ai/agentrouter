@@ -58,8 +58,8 @@ func NewGemini(apiKey, model string) (Provider, error) {
 }
 
 type geminiReq struct {
-	SystemInstruction *geminiContent         `json:"systemInstruction,omitempty"`
-	Contents          []geminiContent        `json:"contents"`
+	SystemInstruction *geminiContent          `json:"systemInstruction,omitempty"`
+	Contents          []geminiContent         `json:"contents"`
 	GenerationConfig  *geminiGenerationConfig `json:"generationConfig,omitempty"`
 }
 
@@ -73,7 +73,8 @@ type geminiPart struct {
 }
 
 type geminiGenerationConfig struct {
-	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
+	MaxOutputTokens int      `json:"maxOutputTokens,omitempty"`
+	Temperature     *float64 `json:"temperature,omitempty"`
 }
 
 func (g *gemini) buildRequest(req Request) geminiReq {
@@ -85,9 +86,12 @@ func (g *gemini) buildRequest(req Request) geminiReq {
 			Parts: []geminiPart{{Text: req.System}},
 		}
 	}
-	if req.MaxTokens > 0 {
+	if req.MaxTokens > 0 || req.Temperature != nil {
 		out.GenerationConfig = &geminiGenerationConfig{
-			MaxOutputTokens: req.MaxTokens,
+			Temperature: req.Temperature,
+		}
+		if req.MaxTokens > 0 {
+			out.GenerationConfig.MaxOutputTokens = req.MaxTokens
 		}
 	}
 	return out
