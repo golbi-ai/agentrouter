@@ -9,8 +9,6 @@ import (
 )
 
 func TestPiBuildArgs(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	p := &piCLI{model: "openrouter/deepseek/deepseek-v4-flash"}
 	joined := strings.Join(p.buildArgs("", ""), " ")
 	for _, want := range []string{
@@ -51,28 +49,18 @@ func TestPiBuildArgs(t *testing.T) {
 		t.Errorf("explicit model not honored: %s", joined3)
 	}
 
-	// DECIDE_MODEL fills in when the constructor model is empty.
-	t.Setenv(EnvModel, "openrouter/env-model")
-	p2 := &piCLI{}
-	if joinedEnv := strings.Join(p2.buildArgs("", ""), " "); !strings.Contains(joinedEnv, "--model openrouter/env-model") {
-		t.Errorf("DECIDE_MODEL not honored: %s", joinedEnv)
+	// Constructor model fills in when the explicit (per-call) model is
+	// empty. pkg/llm reads no environment variables for this — a
+	// caller-side override (e.g. decide's DECIDE_MODEL) is resolved by the
+	// caller and passed to NewPiCLI explicitly.
+	p2 := &piCLI{model: "openrouter/constructor-model"}
+	if joined := strings.Join(p2.buildArgs("", ""), " "); !strings.Contains(joined, "--model openrouter/constructor-model") {
+		t.Errorf("constructor model not honored: %s", joined)
 	}
-
-	// AGENTROUTER_MODEL wins over DECIDE_MODEL when both are set (#261
-	// Phase 0 env-var neutralization).
-	t.Setenv(EnvModelAgentRouter, "openrouter/agentrouter-model")
-	joinedAgentRouter := strings.Join(p2.buildArgs("", ""), " ")
-	if !strings.Contains(joinedAgentRouter, "--model openrouter/agentrouter-model") {
-		t.Errorf("AGENTROUTER_MODEL not honored: %s", joinedAgentRouter)
-	}
-	if strings.Contains(joinedAgentRouter, "openrouter/env-model") {
-		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joinedAgentRouter)
-	}
-	t.Setenv(EnvModelAgentRouter, "")
 
 	// No --model when nothing resolves (pi's own default applies).
-	t.Setenv(EnvModel, "")
-	if joinedNone := strings.Join(p2.buildArgs("", ""), " "); strings.Contains(joinedNone, "--model") {
+	p3 := &piCLI{}
+	if joinedNone := strings.Join(p3.buildArgs("", ""), " "); strings.Contains(joinedNone, "--model") {
 		t.Errorf("unexpected --model with nothing resolved: %s", joinedNone)
 	}
 }

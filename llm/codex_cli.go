@@ -65,23 +65,22 @@ var (
 	_ Runner   = (*codexCLI)(nil)
 )
 
-// NewCodexCLI returns a codex CLI provider. model may be empty to defer to
-// the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, -m is
-// omitted and codex uses its own configured default (gpt-5.5 on codex-cli
-// 0.142.5).
+// NewCodexCLI returns a codex CLI provider. model may be empty; the caller
+// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
+// pkg/llm reads no environment variables. When empty, -m is omitted and
+// codex uses its own configured default (gpt-5.5 on codex-cli 0.142.5).
 func NewCodexCLI(model string) Provider {
 	return &codexCLI{model: model}
 }
 
+// resolveModel applies explicit-per-call-beats-constructor precedence: the
+// caller's per-Run/Complete override (explicit) wins, else this provider's
+// constructor model.
 func (c *codexCLI) resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if c.model != "" {
-		return c.model
-	}
-	v, _ := modelEnvOverride()
-	return v
+	return c.model
 }
 
 // buildArgs assembles the shared `codex exec` argument prefix. The prompt is

@@ -46,19 +46,17 @@ var (
 	_ Runner   = (*agyCLI)(nil)
 )
 
-// NewAgyCLI returns an Antigravity CLI provider. model may be empty to defer
-// to the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, --model
-// is omitted and agy uses its own configured default.
+// NewAgyCLI returns an Antigravity CLI provider. model may be empty; the
+// caller resolves any override (e.g. DECIDE_MODEL) and passes it in
+// explicitly — pkg/llm reads no environment variables. When empty, --model is
+// omitted and agy uses its own configured default.
+//
+// Note: unlike the other agent-CLI adapters (codex, cursor, kiro, opencode,
+// pi), agy's Run() has no per-call model override — it always uses this
+// constructor's model, so a caller resolving a per-run model must do so
+// before construction.
 func NewAgyCLI(model string) Provider {
 	return &agyCLI{model: model}
-}
-
-func (a *agyCLI) resolveModel() string {
-	if a.model != "" {
-		return a.model
-	}
-	v, _ := modelEnvOverride()
-	return v
 }
 
 func (a *agyCLI) buildArgs(prompt string) []string {
@@ -66,8 +64,8 @@ func (a *agyCLI) buildArgs(prompt string) []string {
 		"--print", prompt,
 		"--dangerously-skip-permissions",
 	}
-	if m := a.resolveModel(); m != "" {
-		args = append(args, "--model", m)
+	if a.model != "" {
+		args = append(args, "--model", a.model)
 	}
 	return args
 }

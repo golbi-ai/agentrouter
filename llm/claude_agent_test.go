@@ -32,9 +32,12 @@ func TestBuildAgentArgs(t *testing.T) {
 	}
 }
 
+// TestBuildAgentArgs_DefaultModel pins that an empty AgentOpts.Model falls
+// back to the package default. pkg/llm reads no environment variables for
+// this — a caller-side override (e.g. decide's DECIDE_MODEL) is resolved by
+// the caller and passed in via AgentOpts.Model or the Runner's constructor
+// model (see claudeCLI.Run).
 func TestBuildAgentArgs_DefaultModel(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	args := buildAgentArgs(AgentOpts{})
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--model "+defaultModel) {
@@ -42,19 +45,26 @@ func TestBuildAgentArgs_DefaultModel(t *testing.T) {
 	}
 }
 
-func TestBuildAgentArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "haiku")
-	args := buildAgentArgs(AgentOpts{})
-	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "--model haiku") {
-		t.Errorf("env-var model not applied; got: %s", joined)
+// TestClaudeCLIResolveAgentModel pins claudeCLI.resolveAgentModel's
+// explicit-beats-constructor precedence: opts.Model wins when set, else the
+// provider's own constructor model fills in — the same precedence the other
+// agent-CLI adapters (agy, codex, cursor, kiro, opencode, pi) already apply.
+// Without this fallback, a caller (decide's command layer) that resolves
+// DECIDE_MODEL only at NewClaudeCLI construction time would see it silently
+// dropped for agentic runs, since claudeAgentRunner itself carries no model
+// state of its own.
+func TestClaudeCLIResolveAgentModel(t *testing.T) {
+	c := &claudeCLI{model: "constructor-model"}
+	if got := c.resolveAgentModel(AgentOpts{}); got != "constructor-model" {
+		t.Errorf("resolveAgentModel(empty opts) = %q, want constructor model %q", got, "constructor-model")
 	}
-	// An explicit per-call model always beats the env var.
-	args = buildAgentArgs(AgentOpts{Model: "opus"})
-	joined = strings.Join(args, " ")
-	if !strings.Contains(joined, "--model opus") {
-		t.Errorf("explicit model should beat env var; got: %s", joined)
+	if got := c.resolveAgentModel(AgentOpts{Model: "explicit-model"}); got != "explicit-model" {
+		t.Errorf("resolveAgentModel(explicit) = %q, want explicit model to win, got %q", got, "explicit-model")
+	}
+
+	empty := &claudeCLI{}
+	if got := empty.resolveAgentModel(AgentOpts{}); got != "" {
+		t.Errorf("resolveAgentModel(empty opts, empty constructor) = %q, want \"\" (buildAgentArgs applies the package default)", got)
 	}
 }
 

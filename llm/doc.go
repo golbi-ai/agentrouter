@@ -43,11 +43,13 @@
 //
 // # Model resolution
 //
-// Every claude invocation without an explicit per-call model resolves via
-// AGENTROUTER_MODEL (checked first) then DECIDE_MODEL (a fully supported
-// fallback, kept for existing decide deployments), then a built-in default.
-// A one-line notice prints to stderr, once per process, naming whichever
-// variable drove an override.
+// pkg/llm reads no environment variables for model configuration — env vars
+// are application policy, not a library concern. Every claude invocation
+// without an explicit per-call model (and, for agent-CLI providers, without
+// a constructor-time model) resolves to a built-in default. Callers that
+// want an operator-facing override (decide's DECIDE_MODEL, for example)
+// resolve it themselves and pass the result in explicitly at construction
+// or per call (see decide-model-env-var-override).
 //
 // # Caching
 //

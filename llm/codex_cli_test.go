@@ -9,8 +9,6 @@ import (
 )
 
 func TestCodexBuildArgs(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	c := &codexCLI{model: "gpt-5.5-codex"}
 	batch := c.batchArgs()
 	joined := strings.Join(batch, " ")
@@ -50,22 +48,14 @@ func TestCodexBuildArgs(t *testing.T) {
 		t.Errorf("explicit model not honored: %s", joined3)
 	}
 
-	// DECIDE_MODEL fills in when constructor and explicit are empty.
-	t.Setenv(EnvModel, "env-model")
-	joined4 := strings.Join(c2.batchArgs(), " ")
-	if !strings.Contains(joined4, "-m env-model") {
-		t.Errorf("DECIDE_MODEL not honored: %s", joined4)
-	}
-
-	// AGENTROUTER_MODEL wins over DECIDE_MODEL when both are set (#261
-	// Phase 0 env-var neutralization).
-	t.Setenv(EnvModelAgentRouter, "agentrouter-model")
-	joined5 := strings.Join(c2.batchArgs(), " ")
-	if !strings.Contains(joined5, "-m agentrouter-model") {
-		t.Errorf("AGENTROUTER_MODEL not honored: %s", joined5)
-	}
-	if strings.Contains(joined5, "env-model") {
-		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined5)
+	// Constructor model fills in when the explicit (per-call) model is
+	// empty. pkg/llm reads no environment variables for this — a caller-side
+	// override (e.g. decide's DECIDE_MODEL) is resolved by the caller and
+	// passed to NewCodexCLI explicitly, before these args are ever built.
+	c3 := &codexCLI{model: "constructor-model"}
+	joined4 := strings.Join(c3.batchArgs(), " ")
+	if !strings.Contains(joined4, "-m constructor-model") {
+		t.Errorf("constructor model not honored: %s", joined4)
 	}
 }
 
@@ -75,8 +65,6 @@ func TestCodexBuildArgs(t *testing.T) {
 // trusted-directory posture: no --skip-git-repo-check (propagate always
 // runs at a git root).
 func TestCodexAgentArgs_CdPinsWorkspace(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	c := &codexCLI{}
 	args := c.agentArgs("", `C:\work\repo`)
 	joined := strings.Join(args, " ")

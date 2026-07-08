@@ -45,9 +45,12 @@ type AgentOpts struct {
 	// preserved. The caller decides what to do with partial work.
 	MaxTurns int
 
-	// Model is the per-call model override. Empty means resolve via the
-	// AGENTROUTER_MODEL env var, falling back to DECIDE_MODEL, falling back
-	// to the package default (see ResolveModelWithDefault).
+	// Model is the per-call model override. Empty means fall back to
+	// whatever model the Runner was constructed with (e.g. claudeCLI's
+	// c.model), and ultimately to the package default when that is also
+	// empty. pkg/llm reads no environment variables for this — a
+	// caller-side override such as DECIDE_MODEL is resolved by the caller
+	// (decide-model-env-var-override).
 	Model string
 
 	// SkipPermissions emits --permission-mode dontAsk when true.

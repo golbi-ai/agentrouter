@@ -9,92 +9,16 @@ import (
 	"testing"
 )
 
+// TestResolveModel pins that resolveModel is a pure explicit-else-default
+// step: pkg/llm reads no environment variables for model configuration — a
+// caller-side override (e.g. decide's DECIDE_MODEL) is resolved by the
+// caller before Opts.Model reaches this package (decide-model-env-var-override).
 func TestResolveModel(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	if got := resolveModel(""); got != defaultModel {
 		t.Errorf("resolveModel(\"\") = %q, want default %q", got, defaultModel)
 	}
 	if got := resolveModel("opus"); got != "opus" {
 		t.Errorf("resolveModel(explicit) = %q, want %q", got, "opus")
-	}
-
-	t.Setenv(EnvModel, "haiku")
-	if got := resolveModel(""); got != "haiku" {
-		t.Errorf("resolveModel(\"\") with DECIDE_MODEL = %q, want %q", got, "haiku")
-	}
-	// An explicit per-call model always beats either env var.
-	if got := resolveModel("opus"); got != "opus" {
-		t.Errorf("resolveModel(explicit) with env = %q, want %q", got, "opus")
-	}
-}
-
-// TestResolveModel_AgentRouterPrecedence pins the #261 Phase 0 env-var
-// neutralization: AGENTROUTER_MODEL is the primary override, DECIDE_MODEL a
-// fully supported fallback, and explicit per-call values beat both.
-func TestResolveModel_AgentRouterPrecedence(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
-	if got := resolveModel(""); got != defaultModel {
-		t.Errorf("resolveModel(\"\") with neither env var = %q, want default %q", got, defaultModel)
-	}
-
-	t.Setenv(EnvModel, "decide-model-value")
-	if got := resolveModel(""); got != "decide-model-value" {
-		t.Errorf("resolveModel(\"\") with only DECIDE_MODEL = %q, want %q", got, "decide-model-value")
-	}
-
-	t.Setenv(EnvModelAgentRouter, "agentrouter-model-value")
-	if got := resolveModel(""); got != "agentrouter-model-value" {
-		t.Errorf("resolveModel(\"\") with both env vars set = %q, want AGENTROUTER_MODEL value %q", got, "agentrouter-model-value")
-	}
-
-	if got := resolveModel("explicit-model"); got != "explicit-model" {
-		t.Errorf("resolveModel(explicit) with both env vars set = %q, want explicit value %q", got, "explicit-model")
-	}
-}
-
-// TestModelEnvOverride_Source pins that modelEnvOverride reports which env
-// var actually supplied the value, which ResolveModelWithDefault's
-// once-per-process stderr notice names.
-func TestModelEnvOverride_Source(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
-	if v, source := modelEnvOverride(); v != "" || source != "" {
-		t.Errorf("modelEnvOverride() with neither set = (%q, %q), want (\"\", \"\")", v, source)
-	}
-
-	t.Setenv(EnvModel, "decide-value")
-	if v, source := modelEnvOverride(); v != "decide-value" || source != EnvModel {
-		t.Errorf("modelEnvOverride() with only DECIDE_MODEL = (%q, %q), want (%q, %q)", v, source, "decide-value", EnvModel)
-	}
-
-	t.Setenv(EnvModelAgentRouter, "agentrouter-value")
-	if v, source := modelEnvOverride(); v != "agentrouter-value" || source != EnvModelAgentRouter {
-		t.Errorf("modelEnvOverride() with both set = (%q, %q), want (%q, %q)", v, source, "agentrouter-value", EnvModelAgentRouter)
-	}
-}
-
-func TestBuildArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "haiku")
-	args := BuildArgs(Opts{Prompt: "hello"})
-	if !containsArg(args, "haiku") {
-		t.Errorf("args %v should contain env-var model %q", args, "haiku")
-	}
-}
-
-// TestBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL wins
-// over DECIDE_MODEL when both are set.
-func TestBuildArgs_AgentRouterModelOverride(t *testing.T) {
-	t.Setenv(EnvModel, "haiku")
-	t.Setenv(EnvModelAgentRouter, "sonnet")
-	args := BuildArgs(Opts{Prompt: "hello"})
-	if !containsArg(args, "sonnet") {
-		t.Errorf("args %v should contain AGENTROUTER_MODEL value %q", args, "sonnet")
-	}
-	if containsArg(args, "haiku") {
-		t.Errorf("args %v should not contain DECIDE_MODEL value %q when AGENTROUTER_MODEL is set", args, "haiku")
 	}
 }
 
@@ -192,10 +116,6 @@ func TestCliExitError(t *testing.T) {
 }
 
 func TestBuildArgs(t *testing.T) {
-	// Pin the override away so the default-model assertions hold regardless
-	// of the developer's environment.
-	t.Setenv(EnvModel, "")
-
 	tests := []struct {
 		name string
 		opts Opts

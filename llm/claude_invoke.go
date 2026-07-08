@@ -13,12 +13,10 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 )
 
 // defaultModel is the model used for every claude invocation that doesn't
-// override it via Opts.Model / AgentOpts.Model, AGENTROUTER_MODEL, or
-// DECIDE_MODEL. See resolveModel / ResolveModelWithDefault.
+// override it via Opts.Model / AgentOpts.Model. See resolveModel.
 //
 // opus[1m] keeps the 1M-token context window the review pipeline depends on
 // (review-corpus-map-reduce) while billing the subscription window.
@@ -29,73 +27,17 @@ import (
 // package's public surface (see decide-model-env-var-override).
 const defaultModel = "opus[1m]"
 
-// EnvModelAgentRouter is the primary environment variable that overrides the
-// resolved model for any claude invocation without an explicit per-call
-// model. It takes precedence over EnvModel (DECIDE_MODEL). The generic,
-// module-neutral name matches this package's pre-extraction identity as
-// github.com/golbi-ai/agentrouter (#261 Phase 0) — a public module must not
-// read a decide-branded env var as its primary override.
-const EnvModelAgentRouter = "AGENTROUTER_MODEL"
-
-// EnvModel is DECIDE_MODEL, decide's original model-override variable. It
-// remains a fully supported fallback checked after EnvModelAgentRouter: when
-// both are set, AGENTROUTER_MODEL wins. decide's own user-facing docs/help
-// keep documenting DECIDE_MODEL. It is an operator escape hatch for when the
-// default model is rate-limited, billed differently on the operator's plan,
-// or degraded. The value is passed through to the claude CLI unvalidated;
-// the CLI rejects unknown models.
-const EnvModel = "DECIDE_MODEL"
-
-// overrideNotice ensures the model-override stderr notice prints once per
-// process, not once per LLM call (capture and review fan out many calls).
-var overrideNotice sync.Once
-
-// modelEnvOverride resolves the model-override environment variables with
-// AGENTROUTER_MODEL taking precedence over the DECIDE_MODEL fallback,
-// returning the value and which variable supplied it ("" and "" when
-// neither is set). Shared by ResolveModelWithDefault and every agent-CLI
-// adapter that resolves its own model fallback (agy, codex, cursor, kiro,
-// opencode, pi) so all of them apply identical env-var precedence
-// (decide-model-env-var-override). Only ResolveModelWithDefault prints the
-// override notice — the adapters use the value silently, unchanged from
-// their pre-existing behavior.
-func modelEnvOverride() (value, source string) {
-	if v := os.Getenv(EnvModelAgentRouter); v != "" {
-		return v, EnvModelAgentRouter
-	}
-	if v := os.Getenv(EnvModel); v != "" {
-		return v, EnvModel
-	}
-	return "", ""
-}
-
 // resolveModel returns the model for one claude invocation: the explicit
-// per-call value when set, else the AGENTROUTER_MODEL/DECIDE_MODEL
-// environment variables, else defaultModel. When an env var drives the
-// choice, a one-line notice is printed to stderr (once per process) so
-// overridden runs are never silent — review quality in particular depends
-// on the default's 1M-token context window (see review-corpus-map-reduce).
+// per-call value when set, else defaultModel. pkg/llm reads no environment
+// variables for model configuration — an operator override such as
+// DECIDE_MODEL is application policy, resolved by the caller (decide's
+// internal/cli) before Opts.Model/AgentOpts.Model reaches this package (see
+// decide-model-env-var-override).
 func resolveModel(explicit string) string {
-	return ResolveModelWithDefault(explicit, defaultModel)
-}
-
-// ResolveModelWithDefault is resolveModel with a caller-supplied fallback, for
-// backends whose default model differs from the Claude CLI's. The pkg/llm HTTP
-// API providers need a real model id (e.g. claude-opus-4-8), not the opus[1m]
-// Claude Code alias defaultModel carries — they pass their own fallback while
-// AGENTROUTER_MODEL/DECIDE_MODEL resolution (and its once-per-process notice)
-// stays here, never duplicated elsewhere in pkg/llm (decide-model-env-var-override).
-func ResolveModelWithDefault(explicit, fallback string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if m, source := modelEnvOverride(); m != "" {
-		overrideNotice.Do(func() {
-			fmt.Fprintf(os.Stderr, "notice: using model %q from %s (default %s)\n", m, source, fallback)
-		})
-		return m
-	}
-	return fallback
+	return defaultModel
 }
 
 // anthropicConfigEnv lists environment variables the claude CLI reads for API
@@ -249,9 +191,10 @@ type Opts struct {
 	// IncludePartialMessages adds --include-partial-messages for streaming.
 	IncludePartialMessages bool
 
-	// Model is the per-call model override. Empty means resolve via the
-	// AGENTROUTER_MODEL env var, falling back to DECIDE_MODEL, falling back
-	// to the package default (see ResolveModelWithDefault).
+	// Model is the per-call model override. Empty means fall back to the
+	// package default. pkg/llm reads no environment variables for this — a
+	// caller-side override such as DECIDE_MODEL is resolved by the caller
+	// (see decide-model-env-var-override).
 	Model string
 
 	// Timeout is included in error messages when the context deadline is

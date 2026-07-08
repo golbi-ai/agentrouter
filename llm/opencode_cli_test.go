@@ -9,8 +9,6 @@ import (
 )
 
 func TestOpencodeBuildArgs(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{model: "openrouter/deepseek/deepseek-v4-flash"}
 	joined := strings.Join(o.buildArgs("json", ""), " ")
 	for _, want := range []string{
@@ -43,27 +41,16 @@ func TestOpencodeBuildArgs(t *testing.T) {
 	}
 }
 
-// TestOpencodeBuildArgs_AgentRouterModelOverride pins that DECIDE_MODEL
-// fills in when the constructor model is empty, and that AGENTROUTER_MODEL
-// wins over DECIDE_MODEL when both are set (#261 Phase 0 env-var
-// neutralization).
-func TestOpencodeBuildArgs_AgentRouterModelOverride(t *testing.T) {
-	o := &opencodeCLI{}
-
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "openrouter/env-model")
+// TestOpencodeBuildArgs_ConstructorModel pins that the constructor's model
+// fills in -m when no explicit (per-call) model is set. pkg/llm reads no
+// environment variables for this — a caller-side override (e.g. decide's
+// DECIDE_MODEL) is resolved by the caller and passed to NewOpencodeCLI
+// explicitly.
+func TestOpencodeBuildArgs_ConstructorModel(t *testing.T) {
+	o := &opencodeCLI{model: "openrouter/constructor-model"}
 	joined := strings.Join(o.buildArgs("", ""), " ")
-	if !strings.Contains(joined, "-m openrouter/env-model") {
-		t.Errorf("DECIDE_MODEL not honored: %s", joined)
-	}
-
-	t.Setenv(EnvModelAgentRouter, "openrouter/agentrouter-model")
-	joined = strings.Join(o.buildArgs("", ""), " ")
-	if !strings.Contains(joined, "-m openrouter/agentrouter-model") {
-		t.Errorf("AGENTROUTER_MODEL not honored: %s", joined)
-	}
-	if strings.Contains(joined, "openrouter/env-model") {
-		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined)
+	if !strings.Contains(joined, "-m openrouter/constructor-model") {
+		t.Errorf("constructor model not honored: %s", joined)
 	}
 }
 
@@ -71,8 +58,6 @@ func TestOpencodeBuildArgs_AgentRouterModelOverride(t *testing.T) {
 // resolves its workspace via project detection and ignores the process cwd
 // (verified live), so agent runs must pin it explicitly.
 func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 	args := o.buildArgs("json", "")
 	args = append(args, "--dir", `C:\work\repo`)
@@ -87,8 +72,6 @@ func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
 // completions, so Request.Cwd must surface as --dir (and be absent when no
 // Cwd is set — the inherit-CWD default).
 func TestOpencodeBatchArgs_CwdPinsWorkspace(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 
 	joined := strings.Join(o.batchArgs(Request{Cwd: `C:\work\repo`}), " ")

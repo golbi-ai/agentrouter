@@ -21,9 +21,12 @@ func TestAgyBuildArgs(t *testing.T) {
 	}
 }
 
+// TestAgyBuildArgs_DefaultModel pins that an empty constructor model omits
+// --model entirely, letting agy fall back to its own configured default.
+// pkg/llm reads no environment variables for this — a caller-side override
+// (e.g. decide's DECIDE_MODEL) is resolved by the caller and passed to
+// NewAgyCLI explicitly, before buildArgs ever runs.
 func TestAgyBuildArgs_DefaultModel(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "")
 	a := &agyCLI{model: ""}
 	args := a.buildArgs("test")
 	joined := strings.Join(args, " ")
@@ -32,34 +35,15 @@ func TestAgyBuildArgs_DefaultModel(t *testing.T) {
 	}
 }
 
-func TestAgyBuildArgs_EnvModelOverride(t *testing.T) {
-	t.Setenv(EnvModelAgentRouter, "")
-	t.Setenv(EnvModel, "gemini-2.5-pro")
-	a := &agyCLI{model: ""}
+// TestAgyBuildArgs_ConstructorModel pins that the constructor's model, once
+// set, is always passed through — agy has no per-call override (unlike the
+// other agent-CLI adapters), so a caller resolving a model must do so before
+// construction.
+func TestAgyBuildArgs_ConstructorModel(t *testing.T) {
+	a := &agyCLI{model: "explicit-model"}
 	joined := strings.Join(a.buildArgs("test"), " ")
-	if !strings.Contains(joined, "--model gemini-2.5-pro") {
-		t.Errorf("env-var model not applied; got: %s", joined)
-	}
-
-	a.model = "explicit-model"
-	joined = strings.Join(a.buildArgs("test"), " ")
 	if !strings.Contains(joined, "--model explicit-model") {
-		t.Errorf("explicit model should beat env var; got: %s", joined)
-	}
-}
-
-// TestAgyBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL wins
-// over DECIDE_MODEL when both are set (#261 Phase 0 env-var neutralization).
-func TestAgyBuildArgs_AgentRouterModelOverride(t *testing.T) {
-	t.Setenv(EnvModel, "gemini-2.5-pro")
-	t.Setenv(EnvModelAgentRouter, "gemini-3.5-flash")
-	a := &agyCLI{model: ""}
-	joined := strings.Join(a.buildArgs("test"), " ")
-	if !strings.Contains(joined, "--model gemini-3.5-flash") {
-		t.Errorf("AGENTROUTER_MODEL not applied; got: %s", joined)
-	}
-	if strings.Contains(joined, "gemini-2.5-pro") {
-		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set; got: %s", joined)
+		t.Errorf("constructor model not applied; got: %s", joined)
 	}
 }
 
