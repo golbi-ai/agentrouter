@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golbi-ai/decide/pkg/llm"
+	"github.com/golbi-ai/agentrouter/llm"
 )
 
 const pingPrompt = "Reply with only the single word: pong"

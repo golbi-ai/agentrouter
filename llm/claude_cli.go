@@ -54,9 +54,9 @@ var (
 
 // NewClaudeCLI returns the zero-config Claude CLI provider (no API key, just the
 // claude binary installed and authenticated). model may be empty to defer to
-// the package default (decide-model-env-var-override); pkg/llm reads no
-// environment variables — a caller-side override such as DECIDE_MODEL is
-// resolved by the caller and passed in here explicitly.
+// the package default; this package reads no environment variables — a
+// caller-side override is resolved by the caller and passed in here
+// explicitly.
 func NewClaudeCLI(model string) Provider {
 	return &claudeCLI{model: model}
 }
@@ -84,11 +84,10 @@ func split(req Request) (system, tail string) {
 // resolveAgentModel applies explicit-beats-constructor precedence for
 // agentic Run calls: opts.Model wins when set, else this provider's own
 // constructor model (c.model), matching the precedence every other
-// agent-CLI adapter (agy, codex, cursor, kiro, opencode, pi) already applies
-// (byo-key-model-resolution-per-backend). Without this fallback a caller
-// that resolved a model only at NewClaudeCLI construction time (as decide's
-// command layer does) would see it silently dropped for agentic runs, since
-// claudeAgentRunner itself carries no model state of its own.
+// agent-CLI adapter (agy, codex, cursor, kiro, opencode, pi) already
+// applies. Without this fallback a caller that resolved a model only at
+// NewClaudeCLI construction time would see it silently dropped for agentic
+// runs, since claudeAgentRunner itself carries no model state of its own.
 func (c *claudeCLI) resolveAgentModel(opts AgentOpts) string {
 	if opts.Model != "" {
 		return opts.Model
@@ -97,8 +96,9 @@ func (c *claudeCLI) resolveAgentModel(opts AgentOpts) string {
 }
 
 // Run implements Runner by delegating to claudeAgentRunner. Multi-turn tool-use
-// is a third surface in pkg/llm alongside Completer and Streamer; the claude CLI
-// provider supports it because it is an agent CLI — HTTP-only providers do not.
+// is a third surface in this package alongside Completer and Streamer; the
+// claude CLI provider supports it because it is an agent CLI — HTTP-only
+// providers do not.
 func (c *claudeCLI) Run(opts AgentOpts) (*AgentResult, error) {
 	opts.Model = c.resolveAgentModel(opts)
 	return (claudeAgentRunner{}).Run(opts)
@@ -228,7 +228,7 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 // is irrelevant to caching (the cache is keyed on content), so a random temp
 // path is fine.
 func writeSystemPrompt(content string) (path string, cleanup func(), err error) {
-	f, err := os.CreateTemp("", "decide-llm-sys-*.txt")
+	f, err := os.CreateTemp("", "agentrouter-llm-sys-*.txt")
 	if err != nil {
 		return "", func() {}, fmt.Errorf("claude cli: temp system prompt: %w", err)
 	}
@@ -285,7 +285,7 @@ func flatten(msgs []Message) string {
 }
 
 // cliStreamEvent covers the NDJSON event types emitted by
-// `claude --output-format stream-json` (see claude-stream-json-ndjson-schema).
+// `claude --output-format stream-json`.
 type cliStreamEvent struct {
 	Type      string `json:"type"`
 	Subtype   string `json:"subtype"`
@@ -320,7 +320,7 @@ func (e cliStreamEvent) text() string {
 }
 
 // stats builds Stats from a result event, summing modelUsage when present
-// (per review-stats-model-usage-sums) and otherwise using top-level usage.
+// and otherwise using top-level usage.
 func (e cliStreamEvent) stats() *Stats {
 	s := &Stats{DurationMS: e.DurationMS, CostUSD: e.TotalCostUSD}
 	if len(e.ModelUsage) > 0 {

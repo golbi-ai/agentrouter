@@ -20,7 +20,7 @@ import (
 // caller. opencode auto-detects provider API keys from the ambient
 // environment (its models.dev provider registry), so the common provider key
 // variables are stripped as a set; the BYO-key bridge then re-injects exactly
-// one decide-owned key so routing is deterministic.
+// one caller-owned key so routing is deterministic.
 var opencodeConfigEnv = []string{
 	"OPENCODE_API_KEY",
 	"OPENCODE_AUTH_CONTENT",
@@ -48,8 +48,8 @@ const (
 
 // opencodeCLI implements Provider and Runner by shelling out to the opencode
 // CLI (`opencode run`). opencode is a multi-provider agent CLI: it brings its
-// own auth store, or — via WithOpencodeBridgeKey — is driven by a decide-owned
-// HTTP-provider key (the BYO-key bridge, provider-onboarding-autodetect-and-bridge).
+// own auth store, or — via WithOpencodeBridgeKey — is driven by a
+// caller-owned HTTP-provider key (the BYO-key bridge).
 //
 // Runner support is structured: `--format json` emits NDJSON events carrying
 // per-step token/cost stats, tool calls, and a session ID, so unlike the
@@ -58,8 +58,8 @@ const (
 // false) — the wall-clock timeout and post-hoc scope check are the budget
 // floor. AllowedTools is not mapped; the permission posture above is the
 // tool gate. Settings isolation: user-level opencode config still merges
-// (accepted limitation); repo-level config is honored deliberately since
-// propagate runs in the user's repo. The `opencode run` CLI exposes no
+// (accepted limitation); repo-level config is honored deliberately since an
+// agentic caller runs in the user's repo. The `opencode run` CLI exposes no
 // sampling-control flag; Request.Temperature is ignored and every call
 // samples at the vendor default.
 type opencodeCLI struct {
@@ -76,11 +76,11 @@ var (
 // OpencodeOption tunes the opencode provider at construction.
 type OpencodeOption func(*opencodeCLI)
 
-// WithOpencodeBridgeKey routes a decide-owned API key into the opencode
+// WithOpencodeBridgeKey routes a caller-owned API key into the opencode
 // subprocess as envVar (e.g. OPENROUTER_API_KEY), implementing the BYO-key
 // bridge: opencode driven by the user's HTTP-provider key to supply agentic
-// capability. Callers must only set this on an explicit, persisted opt-in
-// (byo-key-tos-clean-policy — never silent credential routing).
+// capability. Callers must only set this on an explicit, persisted opt-in —
+// never silent credential routing.
 func WithOpencodeBridgeKey(envVar, key string) OpencodeOption {
 	return func(o *opencodeCLI) {
 		o.bridgeEnvVar = envVar
@@ -89,11 +89,11 @@ func WithOpencodeBridgeKey(envVar, key string) OpencodeOption {
 }
 
 // NewOpencodeCLI returns an opencode CLI provider. model may be empty; the
-// caller resolves any override (e.g. DECIDE_MODEL) and passes it in
-// explicitly — pkg/llm reads no environment variables. When empty, -m is
-// omitted and opencode uses its own configured default. Models are
-// provider-prefixed in opencode's namespace (e.g.
-// "openrouter/deepseek/deepseek-v4-flash", "anthropic/claude-opus-4-8").
+// caller resolves any override and passes it in explicitly — this package
+// reads no environment variables. When empty, -m is omitted and opencode
+// uses its own configured default. Models are provider-prefixed in
+// opencode's namespace (e.g. "openrouter/deepseek/deepseek-v4-flash",
+// "anthropic/claude-opus-4-8").
 func NewOpencodeCLI(model string, opts ...OpencodeOption) Provider {
 	o := &opencodeCLI{model: model}
 	for _, opt := range opts {

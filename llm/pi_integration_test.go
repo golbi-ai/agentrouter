@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golbi-ai/decide/pkg/llm"
+	"github.com/golbi-ai/agentrouter/llm"
 )
 
 // TestIntegrationPi exercises the pi adapter end-to-end against the user's

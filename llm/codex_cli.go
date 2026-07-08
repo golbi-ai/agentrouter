@@ -55,7 +55,7 @@ const (
 // Batch runs pass --skip-git-repo-check (read-only, may run anywhere);
 // agent runs do not, keeping codex's trusted-directory posture — a non-git
 // cwd aborts with "Not inside a trusted directory" before any model call
-// (verified live), and propagate always runs at a git root.
+// (verified live), so an agentic caller must run at a git root.
 //
 // codex exposes no sampling-temperature flag (its `-c key=value` config
 // overrides tune reasoning effort, not classic sampling); Request.Temperature
@@ -70,9 +70,9 @@ var (
 )
 
 // NewCodexCLI returns a codex CLI provider. model may be empty; the caller
-// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
-// pkg/llm reads no environment variables. When empty, -m is omitted and
-// codex uses its own configured default (gpt-5.5 on codex-cli 0.142.5).
+// resolves any override and passes it in explicitly — this package reads
+// no environment variables. When empty, -m is omitted and codex uses its
+// own configured default (gpt-5.5 on codex-cli 0.142.5).
 func NewCodexCLI(model string) Provider {
 	return &codexCLI{model: model}
 }
@@ -251,8 +251,8 @@ type codexError struct {
 }
 
 // codexItem is the item payload of an item.completed event. The union of
-// the fields decide consumes across item types; the raw JSON is preserved
-// as the ToolCall input.
+// the fields this package consumes across item types; the raw JSON is
+// preserved as the ToolCall input.
 type codexItem struct {
 	Type             string `json:"type"`
 	Text             string `json:"text"`              // agent_message

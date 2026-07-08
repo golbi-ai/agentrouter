@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golbi-ai/decide/pkg/llm"
+	"github.com/golbi-ai/agentrouter/llm"
 )
 
 // TestIntegrationCursor exercises the cursor adapter end-to-end against the

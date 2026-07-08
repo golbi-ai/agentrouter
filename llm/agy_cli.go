@@ -31,9 +31,9 @@ func agyEnv() []string {
 // Runner support is degraded single-turn: the agent prompt is delivered in
 // one shot via --print, and the output becomes the FinalMessage. Tool-call
 // observability (ToolCalls), cost/turn stats (CLIStats), and turn-cap
-// enforcement (TurnsHit) are not available. The post-hoc git-porcelain
-// scope check still holds — propagate verifies working-tree changes
-// independently of the Runner.
+// enforcement (TurnsHit) are not available. A caller that needs to know what
+// the agent changed must verify the working tree independently of the
+// Runner (e.g. a post-hoc git-porcelain scope check).
 //
 // Provider usage (Complete / Stream) follows the same single-shot pattern:
 // the full request text is passed as the --print argument.
@@ -50,9 +50,9 @@ var (
 )
 
 // NewAgyCLI returns an Antigravity CLI provider. model may be empty; the
-// caller resolves any override (e.g. DECIDE_MODEL) and passes it in
-// explicitly — pkg/llm reads no environment variables. When empty, --model is
-// omitted and agy uses its own configured default.
+// caller resolves any override and passes it in explicitly — this package
+// reads no environment variables. When empty, --model is omitted and agy
+// uses its own configured default.
 //
 // Note: unlike the other agent-CLI adapters (codex, cursor, kiro, opencode,
 // pi), agy's Run() has no per-call model override — it always uses this

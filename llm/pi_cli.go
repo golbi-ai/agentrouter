@@ -76,11 +76,11 @@ var (
 	_ Runner   = (*piCLI)(nil)
 )
 
-// NewPiCLI returns a pi CLI provider. model may be empty; the caller resolves
-// any override (e.g. DECIDE_MODEL) and passes it in explicitly — pkg/llm
-// reads no environment variables. When empty, --model is omitted and pi uses
-// its own configured default. Models are provider-prefixed in pi's namespace
-// (e.g. "openrouter/deepseek/deepseek-v4-flash").
+// NewPiCLI returns a pi CLI provider. model may be empty; the caller
+// resolves any override and passes it in explicitly — this package reads no
+// environment variables. When empty, --model is omitted and pi uses its own
+// configured default. Models are provider-prefixed in pi's namespace (e.g.
+// "openrouter/deepseek/deepseek-v4-flash").
 func NewPiCLI(model string) Provider {
 	return &piCLI{model: model}
 }

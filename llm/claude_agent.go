@@ -13,7 +13,7 @@ import (
 )
 
 // AgentOpts configures one agentic claude invocation. The agent runs in
-// --print mode with --output-format stream-json so propagate can observe
+// --print mode with --output-format stream-json so the caller can observe
 // tool calls as they happen and reconstruct cost/turn data from the
 // terminal result event.
 type AgentOpts struct {
@@ -21,8 +21,9 @@ type AgentOpts struct {
 	Ctx context.Context
 
 	// Cwd is the working directory the subprocess runs in. Empty means
-	// inherit the caller's cwd. Propagate sets this to the repo root so
-	// the agent's Read/Edit/Glob operate against the right tree.
+	// inherit the caller's cwd. A caller doing repo-wide agentic edits
+	// typically sets this to the repo root so the agent's Read/Edit/Glob
+	// operate against the right tree.
 	Cwd string
 
 	// SystemPrompt is appended to the default system prompt via
@@ -37,7 +38,8 @@ type AgentOpts struct {
 	// a bare tool name ("Read", "Edit") or a constrained Bash specifier
 	// ("Bash(go test:*)"). Joined with spaces and passed to
 	// --allowedTools. An empty slice means rely on the CLI default,
-	// which is permissive — propagate always sets a tight list.
+	// which is permissive — a caller doing unattended agentic runs
+	// should set a tight list.
 	AllowedTools []string
 
 	// MaxTurns caps the agentic loop via --max-turns. Reaching the cap
@@ -48,9 +50,9 @@ type AgentOpts struct {
 	// Model is the per-call model override. Empty means fall back to
 	// whatever model the Runner was constructed with (e.g. claudeCLI's
 	// c.model), and ultimately to the package default when that is also
-	// empty. pkg/llm reads no environment variables for this — a
-	// caller-side override such as DECIDE_MODEL is resolved by the caller
-	// (decide-model-env-var-override).
+	// empty. This package reads no environment variables for this — a
+	// caller-side override is resolved by the caller and passed in
+	// explicitly.
 	Model string
 
 	// SkipPermissions emits --permission-mode dontAsk when true.
@@ -58,23 +60,24 @@ type AgentOpts struct {
 	// Edit/Write/Bash — without it the CLI hangs waiting for
 	// permission prompts that can't be answered.
 	//
-	// We use dontAsk (skip permission prompts but keep the rest of
-	// the safety machinery) rather than the legacy
+	// This package uses dontAsk (skip permission prompts but keep the
+	// rest of the safety machinery) rather than the legacy
 	// --dangerously-skip-permissions / --permission-mode
 	// bypassPermissions because those are refused when running as
-	// root or under sudo, which breaks propagate inside containers
-	// and CI environments. dontAsk has the practical effect we
-	// need — non-interactive tool use without prompts — without
-	// the root gate.
+	// root or under sudo, which breaks unattended agent runs inside
+	// containers and CI environments. dontAsk has the practical effect
+	// most non-interactive callers need — tool use without prompts —
+	// without the root gate.
 	//
-	// Propagate always sets this true; the safety story is the
-	// post-hoc scope-root check and the per-decision branch.
+	// A caller running fully unattended typically sets this true and
+	// enforces its own safety story on top (e.g. a post-hoc check on
+	// what the agent actually touched).
 	SkipPermissions bool
 
 	// ProgressWriter, if non-nil, receives one human-readable line
 	// per observed tool call. Lets the caller stream live progress
 	// to stderr during long runs that would otherwise be silent
-	// (a 60-file decision can take 30+ minutes between the start
+	// (a large agentic task can take many minutes between the start
 	// event and the result event). Tests leave this nil so the
 	// parser is side-effect free.
 	ProgressWriter io.Writer
@@ -86,10 +89,9 @@ type AgentOpts struct {
 // reports whether the tool itself reported an error result.
 //
 // Exported because it is the element type of AgentResult.ToolCalls, and
-// AgentResult is itself a public, still-exported type
-// (propagate-agent-runner-interface) — callers that reference
-// AgentResult.ToolCalls by name (e.g. struct literals in tests) need the
-// type to be nameable.
+// AgentResult is itself a public, still-exported type — callers that
+// reference AgentResult.ToolCalls by name (e.g. struct literals in
+// tests) need the type to be nameable.
 type ToolCall struct {
 	Name      string
 	Input     json.RawMessage
@@ -100,13 +102,12 @@ type ToolCall struct {
 // AgentResult is the outcome of one agentic invocation.
 type AgentResult struct {
 	// SessionID is the claude session this run belonged to. Captured
-	// for audit traceability; not reused across runs (each propagate
-	// decision gets a fresh session per the per-decision-conversation
-	// lifecycle decision).
+	// for audit traceability; not reused across runs — each call to Run
+	// gets a fresh claude session.
 	SessionID string
 
 	// FinalMessage is the last assistant text emitted before the result
-	// event. Used as the per-decision summary in propagate's report.
+	// event. Useful as a one-line summary of what the run did.
 	FinalMessage string
 
 	// ToolCalls is the ordered sequence of tool calls + observed
@@ -122,22 +123,23 @@ type AgentResult struct {
 	TurnsHit bool
 }
 
-// Runner is the abstraction propagate uses to invoke an agentic
-// claude run. Production impl is claudeAgentRunner; tests inject
-// FakeRunner, the supported public test double. The interface keeps
-// unit tests honest about the claude subprocess boundary per
-// test-claude-boundary-strategy.
+// Runner is the abstraction for invoking an agentic claude run. Production
+// impl is claudeAgentRunner; tests inject FakeRunner, the supported public
+// test double. The interface keeps unit tests honest about the claude
+// subprocess boundary: unit tests use FakeRunner, and real subprocess
+// invocation is exercised separately by gated integration tests
+// (test-claude-integration-exception).
 type Runner interface {
 	Run(opts AgentOpts) (*AgentResult, error)
 }
 
 // claudeAgentRunner is the production Runner backed by the claude CLI.
-// Stateless; safe to share across decisions. Unexported: external callers
-// reach it only through the Runner interface (e.g. via a Provider that
-// implements Runner, obtained through a constructor such as NewClaudeCLI) —
-// there is no supported way to name the concrete type from outside pkg/llm,
-// consistent with every other provider's unexported concrete type
-// (pkg-llm-provider-architecture).
+// Stateless; safe to share across concurrent runs. Unexported: external
+// callers reach it only through the Runner interface (e.g. via a Provider
+// that implements Runner, obtained through a constructor such as
+// NewClaudeCLI) — there is no supported way to name the concrete type from
+// outside this package, consistent with every other provider's unexported
+// concrete type (pkg-llm-provider-architecture).
 type claudeAgentRunner struct{}
 
 // Run shells out to claude in agentic mode and parses the
@@ -213,7 +215,7 @@ func buildAgentArgs(opts AgentOpts) []string {
 	}
 	// Match the batch-isolation policy: never inherit user-level Claude
 	// Code config. See claude-batch-settings-isolation; agentic mode
-	// extends the same rule per the propagate v2 gap-6 decision.
+	// extends the same rule.
 	args = append(args, "--setting-sources", "project,local")
 	return args
 }
@@ -343,7 +345,7 @@ func parseAgentStream(r io.Reader, progress io.Writer) (*AgentResult, error) {
 }
 
 // streamEvent is the union envelope for stream-json events. Only the
-// fields propagate consumes are modeled; unknown fields are dropped
+// fields this package consumes are modeled; unknown fields are dropped
 // by encoding/json without complaint.
 type streamEvent struct {
 	Type    string `json:"type"`

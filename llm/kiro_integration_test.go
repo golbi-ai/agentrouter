@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golbi-ai/decide/pkg/llm"
+	"github.com/golbi-ai/agentrouter/llm"
 )
 
 // TestIntegrationKiro exercises the kiro adapter end-to-end against the real

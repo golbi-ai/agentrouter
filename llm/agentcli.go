@@ -23,7 +23,7 @@ import (
 // stripEnv returns a copy of os.Environ() with the named variables removed,
 // so a CLI subprocess authenticates and routes only via its own stored
 // credentials, never the caller's ambient environment. Adapters pass their
-// vendor's routing/auth variables as a set (claude-subprocess-env-isolation).
+// vendor's routing/auth variables as a set.
 func stripEnv(strip []string) []string {
 	env := os.Environ()
 	return slices.DeleteFunc(env, func(kv string) bool {

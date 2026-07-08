@@ -10,9 +10,9 @@ import (
 )
 
 // TestResolveModel pins that resolveModel is a pure explicit-else-default
-// step: pkg/llm reads no environment variables for model configuration — a
-// caller-side override (e.g. decide's DECIDE_MODEL) is resolved by the
-// caller before Opts.Model reaches this package (decide-model-env-var-override).
+// step: this package reads no environment variables for model
+// configuration — a caller-side override is resolved by the caller before
+// Opts.Model reaches this package.
 func TestResolveModel(t *testing.T) {
 	if got := resolveModel(""); got != defaultModel {
 		t.Errorf("resolveModel(\"\") = %q, want default %q", got, defaultModel)
@@ -127,10 +127,9 @@ func TestBuildArgs(t *testing.T) {
 			opts: Opts{Prompt: "hello"},
 			// The literal pins the default: opus[1m] keeps the 1M context
 			// window on subscription-window billing (issue #111). defaultModel
-			// is intentionally unexported (pkg-llm-vendor-neutral-extraction-prep),
-			// so internal/cli/llmrun.go's claudeDefaultModelHint duplicates this
-			// literal for its DECIDE_MODEL override notice text — if this literal
-			// ever changes, that constant must change too (decide-model-env-var-override).
+			// is intentionally unexported (pkg-llm-vendor-neutral-extraction-prep) —
+			// if this literal changes, any downstream code that mirrors it for a
+			// user-facing override notice must change too.
 			want: []string{"--print", "--model", "opus[1m]"},
 			deny: []string{"-p"},
 		},
@@ -496,12 +495,11 @@ func TestCLIJSONSchema(t *testing.T) {
 }
 
 // TestClaudeEnv asserts the env scrubbing contract every claude spawn site
-// relies on (claude-subprocess-env-isolation): a caller's Anthropic routing
-// and auth variables are stripped so the subprocess uses decide's own
-// endpoint/credentials, while ANTHROPIC_MODEL is deliberately preserved
-// because the explicit --model flag already wins over it
-// (claude-cli-invocation-format). This guards against re-introducing the
-// regression where a model-only scrub leaked BASE_URL/API_KEY/AUTH_TOKEN.
+// relies on: a caller's Anthropic routing and auth variables are stripped so
+// the subprocess uses its own endpoint/credentials, while ANTHROPIC_MODEL is
+// deliberately preserved because the explicit --model flag already wins
+// over it. This guards against re-introducing the regression where a
+// model-only scrub leaked BASE_URL/API_KEY/AUTH_TOKEN.
 func TestClaudeEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "https://gateway.example/v1")
 	t.Setenv("ANTHROPIC_API_KEY", "sk-leaked-key")
@@ -523,7 +521,7 @@ func TestClaudeEnv(t *testing.T) {
 	}
 
 	// ANTHROPIC_MODEL is intentionally NOT stripped: --model already wins,
-	// and stripping it would reverse claude-subprocess-env-isolation.
+	// and stripping it would reverse this deliberate carve-out.
 	if v, present := got["ANTHROPIC_MODEL"]; !present || v != "some-caller-model" {
 		t.Errorf("ANTHROPIC_MODEL = (%q, present=%v), want preserved as %q", v, present, "some-caller-model")
 	}

@@ -70,9 +70,9 @@ var (
 )
 
 // NewCursorCLI returns a Cursor CLI provider. model may be empty; the caller
-// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
-// pkg/llm reads no environment variables. When empty, --model is omitted and
-// cursor-agent uses the account's configured default model.
+// resolves any override and passes it in explicitly — this package reads
+// no environment variables. When empty, --model is omitted and cursor-agent
+// uses the account's configured default model.
 func NewCursorCLI(model string) Provider {
 	return &cursorCLI{model: model}
 }

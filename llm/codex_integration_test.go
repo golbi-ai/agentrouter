@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golbi-ai/decide/pkg/llm"
+	"github.com/golbi-ai/agentrouter/llm"
 )
 
 // TestIntegrationCodex exercises the codex adapter end-to-end against the

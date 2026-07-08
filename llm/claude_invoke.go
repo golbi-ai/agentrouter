@@ -1,6 +1,6 @@
-// Claude CLI invocation internals, part of pkg/llm: every call to the claude
-// binary goes through here so the binary name, default flags, model selection,
-// and error handling are defined in one place.
+// Claude CLI invocation internals: every call to the claude binary goes
+// through here so the binary name, default flags, model selection, and
+// error handling are defined in one place.
 package llm
 
 import (
@@ -18,21 +18,20 @@ import (
 // defaultModel is the model used for every claude invocation that doesn't
 // override it via Opts.Model / AgentOpts.Model. See resolveModel.
 //
-// opus[1m] keeps the 1M-token context window the review pipeline depends on
-// (review-corpus-map-reduce) while billing the subscription window.
-// sonnet[1m] is deliberately NOT the default: requests addressed to it bill
-// extra-usage credits at any prompt size — never the subscription window —
-// and fail with a 429 at zero credit balance (issue #111). Unexported: it is
-// an implementation detail of the claude CLI adapter, not part of the
-// package's public surface (see decide-model-env-var-override).
+// opus[1m] keeps the 1M-token context window available for callers that
+// need a large context (e.g. summarizing a large corpus in one call) while
+// billing the subscription window. sonnet[1m] is deliberately NOT the
+// default: requests addressed to it bill extra-usage credits at any prompt
+// size — never the subscription window — and fail with a 429 at zero
+// credit balance (issue #111). Unexported: it is an implementation detail
+// of the claude CLI adapter, not part of the package's public surface.
 const defaultModel = "opus[1m]"
 
 // resolveModel returns the model for one claude invocation: the explicit
-// per-call value when set, else defaultModel. pkg/llm reads no environment
-// variables for model configuration — an operator override such as
-// DECIDE_MODEL is application policy, resolved by the caller (decide's
-// internal/cli) before Opts.Model/AgentOpts.Model reaches this package (see
-// decide-model-env-var-override).
+// per-call value when set, else defaultModel. This package reads no
+// environment variables for model configuration — an operator override is
+// application policy, resolved by the caller before
+// Opts.Model/AgentOpts.Model reaches this package.
 func resolveModel(explicit string) string {
 	if explicit != "" {
 		return explicit
@@ -41,16 +40,16 @@ func resolveModel(explicit string) string {
 }
 
 // anthropicConfigEnv lists environment variables the claude CLI reads for API
-// routing and authentication that must not leak from the caller (e.g. an AI
-// agent using a custom ANTHROPIC_BASE_URL would route decide's LLM calls to
-// the wrong destination).
+// routing and authentication that must not leak from the caller (e.g. a
+// parent process using a custom ANTHROPIC_BASE_URL would route this
+// package's claude CLI calls to the wrong destination).
 //
 // ANTHROPIC_MODEL is deliberately NOT in this set: every invocation passes an
-// explicit --model flag (claude-cli-invocation-format), which the claude CLI
-// honors over a parent-set ANTHROPIC_MODEL. This was verified empirically
-// against the CLI (an explicit --model always wins over the env var), so the
-// model variable cannot override decide's controlled selection and stripping
-// it would only reverse claude-subprocess-env-isolation's deliberate carve-out.
+// explicit --model flag, which the claude CLI honors over a parent-set
+// ANTHROPIC_MODEL. This was verified empirically against the CLI (an
+// explicit --model always wins over the env var), so the model variable
+// cannot override this package's controlled selection, and stripping it
+// would only reverse this deliberate carve-out.
 var anthropicConfigEnv = []string{
 	"ANTHROPIC_BASE_URL",
 	"ANTHROPIC_API_KEY",
@@ -60,8 +59,7 @@ var anthropicConfigEnv = []string{
 // ClaudeEnv returns a copy of os.Environ() with Anthropic API configuration
 // variables stripped. Use it when spawning a claude CLI subprocess so the
 // subprocess uses its own authentication and routing, not the caller's. Part
-// of the raw claude escape hatch documented on the Opts type
-// (claude-subprocess-env-isolation).
+// of the raw claude escape hatch documented on the Opts type.
 func ClaudeEnv() []string {
 	env := os.Environ()
 	return slices.DeleteFunc(env, func(kv string) bool {
@@ -131,9 +129,9 @@ func sumModelUsage(models map[string]modelUsageEntry) Usage {
 // runResult pairs the text output with optional session stats.
 // Stats is non-nil only when the invocation used --output-format json.
 // Unexported: it is the return type of runJSON, an internal batch-policy
-// wrapper with no caller outside pkg/llm. Callers that need the public,
-// documented shape use the raw Opts/Run/BuildArgs escape hatch instead
-// (see the Opts doc comment).
+// wrapper with no caller outside this package. Callers that need the
+// public, documented shape use the raw Opts/Run/BuildArgs escape hatch
+// instead (see the Opts doc comment).
 type runResult struct {
 	Text      string
 	Stats     *CLIStats
@@ -146,10 +144,9 @@ type runResult struct {
 // callers that need full control over the CLI invocation — building the
 // exact argument list and process environment and managing the subprocess
 // lifecycle themselves — use these directly instead of going through a
-// Provider/Runner. internal/chat's interactive streaming chat is the
-// reference caller (claude-invocation-module). This is a documented,
-// committed part of the public surface, distinct from and lower-level than
-// the Provider/Runner seam.
+// Provider/Runner. An interactive streaming chat UI is the reference use
+// case. This is a documented, committed part of the public surface, distinct
+// from and lower-level than the Provider/Runner seam.
 //
 // Zero-value fields use defaults; callers set only what they need.
 type Opts struct {
@@ -192,9 +189,9 @@ type Opts struct {
 	IncludePartialMessages bool
 
 	// Model is the per-call model override. Empty means fall back to the
-	// package default. pkg/llm reads no environment variables for this — a
-	// caller-side override such as DECIDE_MODEL is resolved by the caller
-	// (see decide-model-env-var-override).
+	// package default. This package reads no environment variables for
+	// this — a caller-side override is resolved by the caller and passed
+	// in explicitly.
 	Model string
 
 	// Timeout is included in error messages when the context deadline is
@@ -205,13 +202,14 @@ type Opts struct {
 
 	// IsolateSettings emits --setting-sources project,local, which tells the
 	// claude CLI not to load ~/.claude/settings.json. Batch entry points
-	// (Run and runJSON) force this to true so decide's programmatic LLM
-	// calls are reproducible regardless of the operator's user-level Claude
-	// Code configuration — most importantly, interactive-session hooks
-	// (e.g. Stop hooks) that would otherwise inject feedback into the
-	// subprocess and corrupt the LLM's response. BuildArgs callers
-	// (streaming chat) leave this at zero so chat sessions continue to
-	// honor user settings as users expect.
+	// (Run and runJSON) force this to true so the calling application's
+	// programmatic LLM calls are reproducible regardless of the operator's
+	// user-level Claude Code configuration — most importantly,
+	// interactive-session hooks (e.g. Stop hooks) that would otherwise
+	// inject feedback into the subprocess and corrupt the LLM's response.
+	// BuildArgs callers (e.g. an interactive streaming chat) leave this at
+	// zero so those sessions continue to honor user settings as users
+	// expect.
 	IsolateSettings bool
 
 	// DisableTools emits --tools "" to prevent the agent from using any
@@ -226,8 +224,8 @@ type Opts struct {
 	// is byte-stable across invocations — which lets fresh `claude -p` calls
 	// reuse Anthropic's server-side prompt cache by content prefix. The file
 	// form (vs --system-prompt) avoids OS command-line length limits for large
-	// prefixes (e.g. a decision corpus). Used by pkg/llm's ClaudeCLI provider
-	// for API parity and caching. Ignored when empty.
+	// prefixes (e.g. a large document corpus). Used by this package's
+	// ClaudeCLI provider for API parity and caching. Ignored when empty.
 	SystemPromptFile string
 
 	// StrictMCPConfig emits --strict-mcp-config, which (with no --mcp-config)
@@ -238,12 +236,12 @@ type Opts struct {
 	// DisableSlashCommands emits --disable-slash-commands, disabling skills.
 	DisableSlashCommands bool
 
-	// Cwd is the subprocess working directory; empty inherits the decide
-	// process CWD. The claude CLI resolves the project- and local-tier
+	// Cwd is the subprocess working directory; empty inherits the calling
+	// process's CWD. The claude CLI resolves the project- and local-tier
 	// settings that IsolateSettings deliberately keeps enabled
 	// (--setting-sources project,local) from its own CWD, so callers that
-	// resolve a repository explicitly (the MCP per-call dir path) must pin
-	// this to the target repo root.
+	// resolve a target repository explicitly (e.g. a multi-tenant server
+	// handling one request per repo) must pin this to the target repo root.
 	Cwd string
 }
 
@@ -254,9 +252,9 @@ type Opts struct {
 //
 // Run is the documented entry point of the raw claude escape hatch (see the
 // Opts doc comment) — the low-level counterpart to constructing a Provider.
-// It currently has no caller outside pkg/llm's own claudeCLI provider, but
-// stays exported as the intended surface for callers that need blocking,
-// non-streaming claude invocation without going through Provider.
+// It currently has no caller outside this package's own claudeCLI provider,
+// but stays exported as the intended surface for callers that need
+// blocking, non-streaming claude invocation without going through Provider.
 //
 // Batch invocation policy: Run forces IsolateSettings = true so user-level
 // claude settings (including interactive-session hooks) are not loaded
@@ -414,8 +412,8 @@ func cliErrorDetail(stdout, stderr []byte) string {
 // BuildArgs returns the CLI argument list for the given options without
 // executing anything. Useful for callers that need to manage the process
 // lifecycle themselves (e.g., streaming with StdoutPipe). Part of the raw
-// claude escape hatch documented on the Opts type; internal/chat's
-// interactive streaming chat is the reference caller.
+// claude escape hatch documented on the Opts type; an interactive streaming
+// chat UI is the reference use case.
 func BuildArgs(opts Opts) []string {
 	return buildArgs(opts)
 }

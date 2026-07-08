@@ -19,16 +19,17 @@ import (
 //   - a spawn gate serializing the process-launch window, because the CLI
 //     rewrites its global state file (~/.claude.json) through a fixed-name
 //     temp file on startup, and two processes launched simultaneously race
-//     on that path and one dies (observed as `seed --from-code` areas
-//     failing under decide's concurrency-4 batch pools);
+//     on that path and one dies (observed under a concurrency-4 batch pool
+//     driving many claude CLI calls at once);
 //   - a bounded retry on recognized-transient failures, covering what the
 //     gate cannot: exit-time state-file rewrites, collisions with claude
-//     processes decide didn't launch, and API-side 429/overloaded blips.
+//     processes launched outside this gate, and API-side 429/overloaded
+//     blips.
 //
-// The gate covers every claude spawn in pkg/llm (batch, agentic, streaming
-// provider). The interactive chat REPL (internal/chat, via BuildArgs) stays
-// outside it deliberately: it is one human-driven process per session, not
-// a fan-out participant. The gate stays claude-only (claude-spawn-
+// The gate covers every claude spawn in this package (batch, agentic,
+// streaming provider). A caller-built interactive chat REPL over BuildArgs
+// stays outside it deliberately: it is one human-driven process per session,
+// not a fan-out participant. The gate stays claude-only (claude-spawn-
 // serialization-gate); no other agent CLI has an observed fixed-name-temp
 // startup race, so the retry — not serialization — is their mitigation.
 //
@@ -39,10 +40,10 @@ import (
 // (llm-transient-failure-retry). runRawWithRetry here is the claude batch
 // path's own wrapper over runRaw.
 
-// claudeSpawnMu serializes claude process launches within this decide
-// process. It cannot protect against foreign writers (a second decide, the
-// operator's own interactive session) — the transient retry is the answer
-// there.
+// claudeSpawnMu serializes claude process launches within this process. It
+// cannot protect against foreign writers (another process using this
+// package, the operator's own interactive session) — the transient retry is
+// the answer there.
 var claudeSpawnMu sync.Mutex
 
 // claudeSpawnSettle is how long the gate stays held after a successful
@@ -128,8 +129,8 @@ var invokeRaw = runRaw
 // stay inside the caller's context: the backoff sleep aborts when the
 // context ends, and a context-deadline failure surfaces as the timeout
 // error runRaw already builds (which is not classified transient). Each
-// retry is surfaced to stderr — decide's LLM correction loops are visible,
-// never silent.
+// retry is surfaced to stderr — the calling application's LLM correction
+// loops are visible, never silent.
 func runRawWithRetry(opts Opts) (runResult, error) {
 	var lastErr error
 	for attempt := 1; ; attempt++ {

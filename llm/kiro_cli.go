@@ -10,11 +10,11 @@ import (
 
 // kiroConfigEnv lists environment variables the kiro CLI reads for
 // authentication, routing, and configuration that must not leak from the
-// caller. Stripped as a set (claude-subprocess-env-isolation). Note the
-// accepted limitation: kiro's subscription OAuth tokens live in a sqlite
-// store next to the binary (data.sqlite3), so env stripping cannot detach
-// auth — the subprocess always runs as the user's kiro login. The strip
-// set guards routing/config overrides, not the credential itself.
+// caller. Stripped as a set. Note the accepted limitation: kiro's
+// subscription OAuth tokens live in a sqlite store next to the binary
+// (data.sqlite3), so env stripping cannot detach auth — the subprocess
+// always runs as the user's kiro login. The strip set guards
+// routing/config overrides, not the credential itself.
 var kiroConfigEnv = []string{
 	"KIRO_API_KEY",
 	"AMAZON_Q_SIGV4",
@@ -71,11 +71,10 @@ var (
 )
 
 // NewKiroCLI returns a Kiro CLI provider. model may be empty; the caller
-// resolves any override (e.g. DECIDE_MODEL) and passes it in explicitly —
-// pkg/llm reads no environment variables. When empty, --model is omitted and
-// kiro uses its own configured default. Model ids are kiro's own catalog
-// names (e.g. "deepseek-3.2", "claude-haiku-4.5" — see `kiro-cli chat
-// --list-models`).
+// resolves any override and passes it in explicitly — this package reads
+// no environment variables. When empty, --model is omitted and kiro uses
+// its own configured default. Model ids are kiro's own catalog names (e.g.
+// "deepseek-3.2", "claude-haiku-4.5" — see `kiro-cli chat --list-models`).
 func NewKiroCLI(model string) Provider {
 	return &kiroCLI{model: model}
 }

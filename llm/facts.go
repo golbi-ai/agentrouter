@@ -1,18 +1,17 @@
 package llm
 
-// This file is pkg/llm's provider facts table: the routing information a
-// caller needs to select and invoke a supported backend, independent of any
-// policy (menu presentation, ordering, credential persistence, ToS
-// classification, resolution precedence) a caller layers on top of it. It is
-// the pre-extraction (#261) counterpart of decide's own providerRegistry
-// (internal/cli/llmrun.go) — decide consumes ProviderFacts by ID instead of
-// hardcoding a second copy of each backend's binary name and kind.
+// This file is this package's provider facts table: the routing information
+// a caller needs to select and invoke a supported backend, independent of
+// any policy (menu presentation, ordering, credential persistence, ToS
+// classification, resolution precedence) a caller layers on top of it. A
+// caller with its own provider registry can consume ProviderFacts by ID
+// instead of hardcoding a second copy of each backend's binary name and
+// kind.
 //
 // FACTS ONLY: no menu labels, no display ordering, no default-provider
 // choice, no ToS/subscription prose, no pricing or plan concepts. Those are
-// decide's policy judgments, not portable facts about the backend itself —
-// see provider-registry-single-source-of-truth and
-// pkg-llm-vendor-neutral-extraction-prep.
+// the calling application's policy judgments, not portable facts about the
+// backend itself — see pkg-llm-vendor-neutral-extraction-prep.
 
 // ProviderKind classifies how a provider is invoked.
 type ProviderKind int
@@ -73,27 +72,30 @@ func (a AuthMechanism) String() string {
 // ModelResolution classifies how a provider arrives at a model id when the
 // caller passes no explicit per-call model — a routing fact about resolution
 // behavior, not the concrete default value. Concrete per-backend default
-// model ids are either a pkg/llm-internal implementation detail (unexported,
-// e.g. the claude CLI's package default) or a decide policy choice (e.g. the
-// Anthropic/Gemini HTTP fallback ids in internal/cli/llmrun.go) — neither
-// belongs in this facts table (decide-model-env-var-override,
-// byo-key-model-resolution-per-backend, pkg-llm-vendor-neutral-extraction-prep).
+// model ids are either a package-internal implementation detail (unexported,
+// e.g. the claude CLI's package default) or a policy choice the caller makes
+// for itself (e.g. HTTP fallback ids resolved in the caller's own routing
+// layer) — neither belongs in this facts table (see
+// pkg-llm-vendor-neutral-extraction-prep).
 type ModelResolution int
 
 const (
 	// ModelResolutionPackageDefault: the provider has its own package-level
-	// default model and applies AGENTROUTER_MODEL/DECIDE_MODEL through the
-	// shared resolver, printing the once-per-process override notice.
-	// Claude is the only provider with this behavior.
+	// default model. This package reads no environment variable for it; a
+	// caller that wants an environment-variable override layered on top
+	// (with a once-per-process notice when it fires, say) implements that
+	// itself and passes the resolved model in explicitly. Claude is the
+	// only provider with this behavior.
 	ModelResolutionPackageDefault ModelResolution = iota
 	// ModelResolutionCLIDefault: the provider has no package-level default;
 	// an empty resolved model defers to the underlying CLI's own configured
-	// default. AGENTROUTER_MODEL/DECIDE_MODEL still apply through the
-	// shared resolver, silently (no notice).
+	// default. A caller-layered override applies the same way as above,
+	// typically silently since there is no package default to announce
+	// overriding.
 	ModelResolutionCLIDefault
-	// ModelResolutionCallerRequired: the provider has no internal default
-	// and does not read the model env vars itself; the constructor requires
-	// an already-resolved model id from the caller.
+	// ModelResolutionCallerRequired: the provider has no internal default;
+	// the constructor requires an already-resolved model id from the
+	// caller.
 	ModelResolutionCallerRequired
 )
 
@@ -110,8 +112,8 @@ func (m ModelResolution) String() string {
 	}
 }
 
-// ProviderFact is one row of routing facts about a backend pkg/llm supports
-// built in.
+// ProviderFact is one row of routing facts about a backend this package
+// supports built in.
 type ProviderFact struct {
 	// ID is the stable, canonical provider identifier — the map key in
 	// ProviderFacts and the value callers key their own tables on.
@@ -126,13 +128,12 @@ type ProviderFact struct {
 	ModelResolution ModelResolution
 }
 
-// ProviderFacts is the stable-ID-keyed table of every backend pkg/llm
+// ProviderFacts is the stable-ID-keyed table of every backend this package
 // supports built in: the seven agent CLIs (claude, opencode, codex, cursor,
 // pi, kiro, agy) and the three HTTP providers (anthropic, openai, gemini).
-// IDs match the canonical names decide's own providerRegistry uses; alias
-// spellings (e.g. "antigravity" for agy, "cursor-agent" for cursor,
-// "kiro-cli" for kiro) are a decide menu concern and are not duplicated
-// here.
+// Alias spellings a caller's own UI or config might use (e.g. "antigravity"
+// for agy, "cursor-agent" for cursor, "kiro-cli" for kiro) are a caller-side
+// menu concern and are not duplicated here.
 //
 // # Constructor mapping
 //
