@@ -18,7 +18,7 @@ import (
 // Complete path and the agentic Run path including a real file edit.
 // Preconditions: cursor-agent on PATH and an authenticated login (checked
 // read-only via `cursor-agent status --format json`). The account's default
-// model is used; override with DECIDE_MODEL.
+// model is used.
 func TestIntegrationCursor(t *testing.T) {
 	if _, err := exec.LookPath("cursor-agent"); err != nil {
 		t.Skip("cursor-agent binary not in PATH")

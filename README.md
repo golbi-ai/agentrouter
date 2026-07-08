@@ -173,7 +173,7 @@ contain breaking changes (called out in release notes), and patch bumps are
 always additive/non-breaking. There is no stability guarantee across minor
 versions until `v1.0.0`.
 
-Downstream consumers (`decide`, `decide-hub`) pin the same tag and bump
+Downstream consumers pin the same tag and bump
 together rather than tracking `main`.
 
 ## Decision records

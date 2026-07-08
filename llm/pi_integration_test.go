@@ -17,7 +17,7 @@ import (
 // covering the batch Complete path and the agentic Run path including a real
 // file edit. Preconditions: pi on PATH and a non-empty auth.json.
 // Deepseek v4 flash via OpenRouter is the default model (cheap, not free);
-// override with DECIDE_PI_MODEL.
+// override with PI_MODEL.
 func TestIntegrationPi(t *testing.T) {
 	if _, err := exec.LookPath("pi"); err != nil {
 		t.Skip("pi binary not in PATH")
@@ -29,7 +29,7 @@ func TestIntegrationPi(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "auth.json")); err != nil || len(strings.TrimSpace(string(b))) <= len("{}") {
 		t.Skip("~/.pi/agent/auth.json missing or empty (pi authenticates from its own key store)")
 	}
-	model := os.Getenv("DECIDE_PI_MODEL")
+	model := os.Getenv("PI_MODEL")
 	if model == "" {
 		model = "openrouter/deepseek/deepseek-v4-flash"
 	}

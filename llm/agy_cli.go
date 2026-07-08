@@ -23,7 +23,7 @@ func agyEnv() []string {
 
 // agyCLI implements Provider by shelling out to the agy CLI. It is the
 // Antigravity agent-CLI adapter — a peer to the Claude CLI provider behind
-// the C4 Runner seam. The agy CLI is new (replacing the deprecated Gemini
+// the Runner seam. The agy CLI is new (replacing the deprecated Gemini
 // CLI as of 2026-06-18) and has a narrower headless surface than the Claude
 // CLI: --print takes a prompt argument and returns plain-text output, with
 // no structured output format, no per-tool event stream, and no turn cap.

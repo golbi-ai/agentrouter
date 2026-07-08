@@ -188,7 +188,7 @@ func TestIntegrationOpenAICompatible(t *testing.T) {
 // batch Complete path and the agentic Run path including a real file edit.
 // Preconditions: opencode on PATH and OPENROUTER_API_KEY set. Deepseek v4
 // flash is the default model (cheap, not free); override with
-// DECIDE_OPENCODE_MODEL.
+// OPENCODE_MODEL.
 func TestIntegrationOpencode(t *testing.T) {
 	if _, err := exec.LookPath("opencode"); err != nil {
 		t.Skip("opencode binary not in PATH")
@@ -197,7 +197,7 @@ func TestIntegrationOpencode(t *testing.T) {
 	if key == "" {
 		t.Skip("OPENROUTER_API_KEY not set (bridge key; no local opencode auth assumed)")
 	}
-	model := os.Getenv("DECIDE_OPENCODE_MODEL")
+	model := os.Getenv("OPENCODE_MODEL")
 	if model == "" {
 		model = "openrouter/deepseek/deepseek-v4-flash"
 	}
