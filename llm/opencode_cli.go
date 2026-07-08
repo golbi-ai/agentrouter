@@ -87,10 +87,10 @@ func WithOpencodeBridgeKey(envVar, key string) OpencodeOption {
 }
 
 // NewOpencodeCLI returns an opencode CLI provider. model may be empty to
-// defer to the DECIDE_MODEL env var; if both are empty, -m is omitted and
-// opencode uses its own configured default. Models are provider-prefixed in
-// opencode's namespace (e.g. "openrouter/deepseek/deepseek-v4-flash",
-// "anthropic/claude-opus-4-8").
+// defer to the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, -m
+// is omitted and opencode uses its own configured default. Models are
+// provider-prefixed in opencode's namespace (e.g.
+// "openrouter/deepseek/deepseek-v4-flash", "anthropic/claude-opus-4-8").
 func NewOpencodeCLI(model string, opts ...OpencodeOption) Provider {
 	o := &opencodeCLI{model: model}
 	for _, opt := range opts {
@@ -127,7 +127,8 @@ func (o *opencodeCLI) resolveModel(explicit string) string {
 	if o.model != "" {
 		return o.model
 	}
-	return os.Getenv(EnvModel)
+	v, _ := modelEnvOverride()
+	return v
 }
 
 // buildArgs assembles the `opencode run` argument list. The prompt is never

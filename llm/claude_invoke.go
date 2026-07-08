@@ -16,51 +16,82 @@ import (
 	"sync"
 )
 
-// DefaultModel is the model used for every claude invocation that doesn't
-// override it via Opts.Model / AgentOpts.Model or the DECIDE_MODEL
-// environment variable. See ResolveModel.
+// defaultModel is the model used for every claude invocation that doesn't
+// override it via Opts.Model / AgentOpts.Model, AGENTROUTER_MODEL, or
+// DECIDE_MODEL. See resolveModel / ResolveModelWithDefault.
 //
 // opus[1m] keeps the 1M-token context window the review pipeline depends on
 // (review-corpus-map-reduce) while billing the subscription window.
 // sonnet[1m] is deliberately NOT the default: requests addressed to it bill
 // extra-usage credits at any prompt size — never the subscription window —
-// and fail with a 429 at zero credit balance (issue #111).
-const DefaultModel = "opus[1m]"
+// and fail with a 429 at zero credit balance (issue #111). Unexported: it is
+// an implementation detail of the claude CLI adapter, not part of the
+// package's public surface (see decide-model-env-var-override).
+const defaultModel = "opus[1m]"
 
-// EnvModel is the environment variable that overrides DefaultModel for any
-// invocation without an explicit per-call model. It is an operator escape
-// hatch for when the default model is rate-limited, billed differently on
-// the operator's plan, or degraded. The value is passed through to the
-// claude CLI unvalidated; the CLI rejects unknown models.
+// EnvModelAgentRouter is the primary environment variable that overrides the
+// resolved model for any claude invocation without an explicit per-call
+// model. It takes precedence over EnvModel (DECIDE_MODEL). The generic,
+// module-neutral name matches this package's pre-extraction identity as
+// github.com/golbi-ai/agentrouter (#261 Phase 0) — a public module must not
+// read a decide-branded env var as its primary override.
+const EnvModelAgentRouter = "AGENTROUTER_MODEL"
+
+// EnvModel is DECIDE_MODEL, decide's original model-override variable. It
+// remains a fully supported fallback checked after EnvModelAgentRouter: when
+// both are set, AGENTROUTER_MODEL wins. decide's own user-facing docs/help
+// keep documenting DECIDE_MODEL. It is an operator escape hatch for when the
+// default model is rate-limited, billed differently on the operator's plan,
+// or degraded. The value is passed through to the claude CLI unvalidated;
+// the CLI rejects unknown models.
 const EnvModel = "DECIDE_MODEL"
 
-// overrideNotice ensures the DECIDE_MODEL stderr notice prints once per
+// overrideNotice ensures the model-override stderr notice prints once per
 // process, not once per LLM call (capture and review fan out many calls).
 var overrideNotice sync.Once
 
-// ResolveModel returns the model for one claude invocation: the explicit
-// per-call value when set, else the DECIDE_MODEL environment variable, else
-// DefaultModel. When the env var drives the choice, a one-line notice is
-// printed to stderr (once per process) so overridden runs are never silent —
-// review quality in particular depends on the default's 1M-token context
-// window (see review-corpus-map-reduce).
-func ResolveModel(explicit string) string {
-	return ResolveModelWithDefault(explicit, DefaultModel)
+// modelEnvOverride resolves the model-override environment variables with
+// AGENTROUTER_MODEL taking precedence over the DECIDE_MODEL fallback,
+// returning the value and which variable supplied it ("" and "" when
+// neither is set). Shared by ResolveModelWithDefault and every agent-CLI
+// adapter that resolves its own model fallback (agy, codex, cursor, kiro,
+// opencode, pi) so all of them apply identical env-var precedence
+// (decide-model-env-var-override). Only ResolveModelWithDefault prints the
+// override notice — the adapters use the value silently, unchanged from
+// their pre-existing behavior.
+func modelEnvOverride() (value, source string) {
+	if v := os.Getenv(EnvModelAgentRouter); v != "" {
+		return v, EnvModelAgentRouter
+	}
+	if v := os.Getenv(EnvModel); v != "" {
+		return v, EnvModel
+	}
+	return "", ""
 }
 
-// ResolveModelWithDefault is ResolveModel with a caller-supplied fallback, for
+// resolveModel returns the model for one claude invocation: the explicit
+// per-call value when set, else the AGENTROUTER_MODEL/DECIDE_MODEL
+// environment variables, else defaultModel. When an env var drives the
+// choice, a one-line notice is printed to stderr (once per process) so
+// overridden runs are never silent — review quality in particular depends
+// on the default's 1M-token context window (see review-corpus-map-reduce).
+func resolveModel(explicit string) string {
+	return ResolveModelWithDefault(explicit, defaultModel)
+}
+
+// ResolveModelWithDefault is resolveModel with a caller-supplied fallback, for
 // backends whose default model differs from the Claude CLI's. The pkg/llm HTTP
 // API providers need a real model id (e.g. claude-opus-4-8), not the opus[1m]
-// Claude Code alias DefaultModel carries — they pass their own fallback while
-// DECIDE_MODEL resolution (and its once-per-process notice) stays here, never in
-// pkg/llm (decide-model-env-var-override).
+// Claude Code alias defaultModel carries — they pass their own fallback while
+// AGENTROUTER_MODEL/DECIDE_MODEL resolution (and its once-per-process notice)
+// stays here, never duplicated elsewhere in pkg/llm (decide-model-env-var-override).
 func ResolveModelWithDefault(explicit, fallback string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if m := os.Getenv(EnvModel); m != "" {
+	if m, source := modelEnvOverride(); m != "" {
 		overrideNotice.Do(func() {
-			fmt.Fprintf(os.Stderr, "notice: using model %q from DECIDE_MODEL (default %s)\n", m, fallback)
+			fmt.Fprintf(os.Stderr, "notice: using model %q from %s (default %s)\n", m, source, fallback)
 		})
 		return m
 	}
@@ -86,7 +117,9 @@ var anthropicConfigEnv = []string{
 
 // ClaudeEnv returns a copy of os.Environ() with Anthropic API configuration
 // variables stripped. Use it when spawning a claude CLI subprocess so the
-// subprocess uses its own authentication and routing, not the caller's.
+// subprocess uses its own authentication and routing, not the caller's. Part
+// of the raw claude escape hatch documented on the Opts type
+// (claude-subprocess-env-isolation).
 func ClaudeEnv() []string {
 	env := os.Environ()
 	return slices.DeleteFunc(env, func(kv string) bool {
@@ -103,6 +136,11 @@ func ClaudeEnv() []string {
 // Usage holds token-level metrics. Populated either from the top-level
 // "usage" field or summed across "modelUsage" entries (which is more
 // accurate for multi-turn and forked sessions).
+//
+// Exported (not just runResult/runJSON) because it is the type of
+// CLIStats.Usage, and CLIStats is itself a public, still-exported type
+// (claude-run-json-stats-api) — callers that reference CLIStats.Usage by
+// name (e.g. struct literals in tests) need the type to be nameable.
 type Usage struct {
 	InputTokens              int `json:"input_tokens"`
 	OutputTokens             int `json:"output_tokens"`
@@ -148,16 +186,29 @@ func sumModelUsage(models map[string]modelUsageEntry) Usage {
 	return u
 }
 
-// RunResult pairs the text output with optional session stats.
+// runResult pairs the text output with optional session stats.
 // Stats is non-nil only when the invocation used --output-format json.
-type RunResult struct {
+// Unexported: it is the return type of runJSON, an internal batch-policy
+// wrapper with no caller outside pkg/llm. Callers that need the public,
+// documented shape use the raw Opts/Run/BuildArgs escape hatch instead
+// (see the Opts doc comment).
+type runResult struct {
 	Text      string
 	Stats     *CLIStats
 	RawJSON   []byte
 	SessionID string
 }
 
-// Opts configures a single Claude CLI invocation.
+// Opts configures a single Claude CLI invocation. Opts, Run, BuildArgs, and
+// ClaudeEnv together are the package's low-level "raw claude" escape hatch:
+// callers that need full control over the CLI invocation — building the
+// exact argument list and process environment and managing the subprocess
+// lifecycle themselves — use these directly instead of going through a
+// Provider/Runner. internal/chat's interactive streaming chat is the
+// reference caller (claude-invocation-module). This is a documented,
+// committed part of the public surface, distinct from and lower-level than
+// the Provider/Runner seam.
+//
 // Zero-value fields use defaults; callers set only what they need.
 type Opts struct {
 	// Ctx is the context for cancellation/timeout. Nil means no context.
@@ -199,7 +250,8 @@ type Opts struct {
 	IncludePartialMessages bool
 
 	// Model is the per-call model override. Empty means resolve via the
-	// DECIDE_MODEL env var, falling back to DefaultModel (see ResolveModel).
+	// AGENTROUTER_MODEL env var, falling back to DECIDE_MODEL, falling back
+	// to the package default (see ResolveModelWithDefault).
 	Model string
 
 	// Timeout is included in error messages when the context deadline is
@@ -210,7 +262,7 @@ type Opts struct {
 
 	// IsolateSettings emits --setting-sources project,local, which tells the
 	// claude CLI not to load ~/.claude/settings.json. Batch entry points
-	// (Run and RunJSON) force this to true so decide's programmatic LLM
+	// (Run and runJSON) force this to true so decide's programmatic LLM
 	// calls are reproducible regardless of the operator's user-level Claude
 	// Code configuration — most importantly, interactive-session hooks
 	// (e.g. Stop hooks) that would otherwise inject feedback into the
@@ -257,6 +309,12 @@ type Opts struct {
 // For plain text (--print), it returns stdout directly.
 // Not suitable for streaming — use BuildArgs for stream-json mode.
 //
+// Run is the documented entry point of the raw claude escape hatch (see the
+// Opts doc comment) — the low-level counterpart to constructing a Provider.
+// It currently has no caller outside pkg/llm's own claudeCLI provider, but
+// stays exported as the intended surface for callers that need blocking,
+// non-streaming claude invocation without going through Provider.
+//
 // Batch invocation policy: Run forces IsolateSettings = true so user-level
 // claude settings (including interactive-session hooks) are not loaded
 // into the subprocess. See Opts.IsolateSettings.
@@ -268,16 +326,19 @@ func Run(opts Opts) (string, error) {
 	return result.Text, nil
 }
 
-// RunJSON executes a Claude CLI invocation with --output-format json and
+// runJSON executes a Claude CLI invocation with --output-format json and
 // returns both the text result and session stats. It forces OutputFormat
 // to "json" and IsolateSettings = true regardless of what the caller set.
-func RunJSON(opts Opts) (RunResult, error) {
+// Unexported: its only caller is claudeCLI.Complete in this package
+// (claude-run-json-stats-api); external callers use the raw Run/BuildArgs
+// escape hatch or a Provider instead.
+func runJSON(opts Opts) (runResult, error) {
 	opts.OutputFormat = "json"
 	return runRawWithRetry(applyBatchPolicy(opts))
 }
 
 // applyBatchPolicy enforces invariants shared by all batch entry points
-// (Run, RunJSON): IsolateSettings is forced on so the subprocess does not
+// (Run, runJSON): IsolateSettings is forced on so the subprocess does not
 // inherit interactive-session hooks or other user-level config. Separated
 // out so tests can verify the policy without invoking the claude CLI.
 func applyBatchPolicy(opts Opts) Opts {
@@ -286,7 +347,7 @@ func applyBatchPolicy(opts Opts) Opts {
 	return opts
 }
 
-func runRaw(opts Opts) (RunResult, error) {
+func runRaw(opts Opts) (runResult, error) {
 	args := buildArgs(opts)
 
 	var cmd *exec.Cmd
@@ -323,11 +384,11 @@ func runRaw(opts Opts) (RunResult, error) {
 	if runErr != nil {
 		if opts.Ctx != nil && opts.Ctx.Err() == context.DeadlineExceeded {
 			if opts.Timeout != "" {
-				return RunResult{}, fmt.Errorf("claude timed out after %s", opts.Timeout)
+				return runResult{}, fmt.Errorf("claude timed out after %s", opts.Timeout)
 			}
-			return RunResult{}, fmt.Errorf("claude timed out")
+			return runResult{}, fmt.Errorf("claude timed out")
 		}
-		return RunResult{}, cliExitError(runErr, stdout.Bytes(), stderr.Bytes())
+		return runResult{}, cliExitError(runErr, stdout.Bytes(), stderr.Bytes())
 	}
 
 	if opts.OutputFormat == "json" {
@@ -338,7 +399,7 @@ func runRaw(opts Opts) (RunResult, error) {
 		return r, err
 	}
 
-	return RunResult{Text: strings.TrimSpace(stdout.String())}, nil
+	return runResult{Text: strings.TrimSpace(stdout.String())}, nil
 }
 
 // errDetailMaxLen bounds the failure detail appended to a non-zero-exit
@@ -356,6 +417,11 @@ const errDetailMaxLen = 2000
 // rather than asserting "transient" — an agent that assumed transient could
 // loop forever against a permanent billing failure. Callers detect it with
 // errors.Is(err, llm.ErrNoOutput) to attach context-specific guidance.
+//
+// ErrNoOutput is a committed, stable part of the package's public contract:
+// its identity (for errors.Is) and its wrapping via Go multi-%w alongside the
+// original exit error are guaranteed not to change across releases, even
+// though the message text may be refined (claude-cli-error-surfacing).
 var ErrNoOutput = errors.New("claude exited with no output; usually a transient rate-limit or network blip, but it can also be a credit/billing failure — retry, and check your Claude credits if it persists")
 
 // cliExitError builds the error for a non-zero claude exit. When stdout and
@@ -404,7 +470,9 @@ func cliErrorDetail(stdout, stderr []byte) string {
 
 // BuildArgs returns the CLI argument list for the given options without
 // executing anything. Useful for callers that need to manage the process
-// lifecycle themselves (e.g., streaming with StdoutPipe).
+// lifecycle themselves (e.g., streaming with StdoutPipe). Part of the raw
+// claude escape hatch documented on the Opts type; internal/chat's
+// interactive streaming chat is the reference caller.
 func BuildArgs(opts Opts) []string {
 	return buildArgs(opts)
 }
@@ -428,7 +496,7 @@ func buildArgs(opts Opts) []string {
 	}
 
 	// Model
-	args = append(args, "--model", ResolveModel(opts.Model))
+	args = append(args, "--model", resolveModel(opts.Model))
 
 	// Session management
 	if opts.SessionID != "" {
@@ -489,7 +557,7 @@ func parseJSONResponse(data []byte) (string, error) {
 // parseJSONResult extracts the result text and session stats from Claude's
 // --output-format json envelope. Fields beyond result/is_error are
 // best-effort: older CLI versions may omit them.
-func parseJSONResult(data []byte) (RunResult, error) {
+func parseJSONResult(data []byte) (runResult, error) {
 	var resp struct {
 		Result        string                     `json:"result"`
 		IsError       bool                       `json:"is_error"`
@@ -502,16 +570,16 @@ func parseJSONResult(data []byte) (RunResult, error) {
 		ModelUsage    map[string]modelUsageEntry `json:"modelUsage"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return RunResult{}, fmt.Errorf("parsing claude json output: %w", err)
+		return runResult{}, fmt.Errorf("parsing claude json output: %w", err)
 	}
 	if resp.IsError {
-		return RunResult{}, fmt.Errorf("claude returned error: %s", resp.Result)
+		return runResult{}, fmt.Errorf("claude returned error: %s", resp.Result)
 	}
 	usage := resp.Usage
 	if len(resp.ModelUsage) > 0 {
 		usage = sumModelUsage(resp.ModelUsage)
 	}
-	return RunResult{
+	return runResult{
 		Text:      strings.TrimSpace(resp.Result),
 		SessionID: resp.SessionID,
 		Stats: &CLIStats{

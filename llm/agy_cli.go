@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 )
 
@@ -48,8 +47,8 @@ var (
 )
 
 // NewAgyCLI returns an Antigravity CLI provider. model may be empty to defer
-// to the DECIDE_MODEL env var; if both are empty, --model is omitted and agy
-// uses its own configured default.
+// to the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, --model
+// is omitted and agy uses its own configured default.
 func NewAgyCLI(model string) Provider {
 	return &agyCLI{model: model}
 }
@@ -58,7 +57,8 @@ func (a *agyCLI) resolveModel() string {
 	if a.model != "" {
 		return a.model
 	}
-	return os.Getenv(EnvModel)
+	v, _ := modelEnvOverride()
+	return v
 }
 
 func (a *agyCLI) buildArgs(prompt string) []string {

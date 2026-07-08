@@ -33,15 +33,17 @@ func TestBuildAgentArgs(t *testing.T) {
 }
 
 func TestBuildAgentArgs_DefaultModel(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	args := buildAgentArgs(AgentOpts{})
 	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "--model "+DefaultModel) {
+	if !strings.Contains(joined, "--model "+defaultModel) {
 		t.Errorf("default model not applied; got: %s", joined)
 	}
 }
 
 func TestBuildAgentArgs_EnvModelOverride(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "haiku")
 	args := buildAgentArgs(AgentOpts{})
 	joined := strings.Join(args, " ")

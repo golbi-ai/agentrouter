@@ -10,29 +10,91 @@ import (
 )
 
 func TestResolveModel(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
-	if got := ResolveModel(""); got != DefaultModel {
-		t.Errorf("ResolveModel(\"\") = %q, want default %q", got, DefaultModel)
+	if got := resolveModel(""); got != defaultModel {
+		t.Errorf("resolveModel(\"\") = %q, want default %q", got, defaultModel)
 	}
-	if got := ResolveModel("opus"); got != "opus" {
-		t.Errorf("ResolveModel(explicit) = %q, want %q", got, "opus")
+	if got := resolveModel("opus"); got != "opus" {
+		t.Errorf("resolveModel(explicit) = %q, want %q", got, "opus")
 	}
 
 	t.Setenv(EnvModel, "haiku")
-	if got := ResolveModel(""); got != "haiku" {
-		t.Errorf("ResolveModel(\"\") with env = %q, want %q", got, "haiku")
+	if got := resolveModel(""); got != "haiku" {
+		t.Errorf("resolveModel(\"\") with DECIDE_MODEL = %q, want %q", got, "haiku")
 	}
-	// An explicit per-call model always beats the env var.
-	if got := ResolveModel("opus"); got != "opus" {
-		t.Errorf("ResolveModel(explicit) with env = %q, want %q", got, "opus")
+	// An explicit per-call model always beats either env var.
+	if got := resolveModel("opus"); got != "opus" {
+		t.Errorf("resolveModel(explicit) with env = %q, want %q", got, "opus")
+	}
+}
+
+// TestResolveModel_AgentRouterPrecedence pins the #261 Phase 0 env-var
+// neutralization: AGENTROUTER_MODEL is the primary override, DECIDE_MODEL a
+// fully supported fallback, and explicit per-call values beat both.
+func TestResolveModel_AgentRouterPrecedence(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
+	t.Setenv(EnvModel, "")
+	if got := resolveModel(""); got != defaultModel {
+		t.Errorf("resolveModel(\"\") with neither env var = %q, want default %q", got, defaultModel)
+	}
+
+	t.Setenv(EnvModel, "decide-model-value")
+	if got := resolveModel(""); got != "decide-model-value" {
+		t.Errorf("resolveModel(\"\") with only DECIDE_MODEL = %q, want %q", got, "decide-model-value")
+	}
+
+	t.Setenv(EnvModelAgentRouter, "agentrouter-model-value")
+	if got := resolveModel(""); got != "agentrouter-model-value" {
+		t.Errorf("resolveModel(\"\") with both env vars set = %q, want AGENTROUTER_MODEL value %q", got, "agentrouter-model-value")
+	}
+
+	if got := resolveModel("explicit-model"); got != "explicit-model" {
+		t.Errorf("resolveModel(explicit) with both env vars set = %q, want explicit value %q", got, "explicit-model")
+	}
+}
+
+// TestModelEnvOverride_Source pins that modelEnvOverride reports which env
+// var actually supplied the value, which ResolveModelWithDefault's
+// once-per-process stderr notice names.
+func TestModelEnvOverride_Source(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
+	t.Setenv(EnvModel, "")
+	if v, source := modelEnvOverride(); v != "" || source != "" {
+		t.Errorf("modelEnvOverride() with neither set = (%q, %q), want (\"\", \"\")", v, source)
+	}
+
+	t.Setenv(EnvModel, "decide-value")
+	if v, source := modelEnvOverride(); v != "decide-value" || source != EnvModel {
+		t.Errorf("modelEnvOverride() with only DECIDE_MODEL = (%q, %q), want (%q, %q)", v, source, "decide-value", EnvModel)
+	}
+
+	t.Setenv(EnvModelAgentRouter, "agentrouter-value")
+	if v, source := modelEnvOverride(); v != "agentrouter-value" || source != EnvModelAgentRouter {
+		t.Errorf("modelEnvOverride() with both set = (%q, %q), want (%q, %q)", v, source, "agentrouter-value", EnvModelAgentRouter)
 	}
 }
 
 func TestBuildArgs_EnvModelOverride(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "haiku")
 	args := BuildArgs(Opts{Prompt: "hello"})
 	if !containsArg(args, "haiku") {
 		t.Errorf("args %v should contain env-var model %q", args, "haiku")
+	}
+}
+
+// TestBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL wins
+// over DECIDE_MODEL when both are set.
+func TestBuildArgs_AgentRouterModelOverride(t *testing.T) {
+	t.Setenv(EnvModel, "haiku")
+	t.Setenv(EnvModelAgentRouter, "sonnet")
+	args := BuildArgs(Opts{Prompt: "hello"})
+	if !containsArg(args, "sonnet") {
+		t.Errorf("args %v should contain AGENTROUTER_MODEL value %q", args, "sonnet")
+	}
+	if containsArg(args, "haiku") {
+		t.Errorf("args %v should not contain DECIDE_MODEL value %q when AGENTROUTER_MODEL is set", args, "haiku")
 	}
 }
 
@@ -396,18 +458,19 @@ func TestBuildArgs_RunJSON(t *testing.T) {
 
 // TestCLIJSONSchema invokes the real Claude CLI and validates that the JSON
 // envelope contains every field Stats/Usage depend on. Gated behind
-// DECIDE_INTEGRATION=1 so it never runs in normal go test or CI.
+// DECIDE_INTEGRATION=1 (or its AGENTROUTER_INTEGRATION=1 alias) so it never
+// runs in normal go test or CI.
 func TestCLIJSONSchema(t *testing.T) {
-	if os.Getenv("DECIDE_INTEGRATION") != "1" {
-		t.Skip("set DECIDE_INTEGRATION=1 to run live CLI tests")
+	if os.Getenv("DECIDE_INTEGRATION") != "1" && os.Getenv("AGENTROUTER_INTEGRATION") != "1" {
+		t.Skip("set DECIDE_INTEGRATION=1 or AGENTROUTER_INTEGRATION=1 to run live CLI tests")
 	}
 	if _, err := exec.LookPath("claude"); err != nil {
 		t.Skip("claude CLI not on PATH")
 	}
 
-	r, err := RunJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
+	r, err := runJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
 	if err != nil {
-		t.Fatalf("RunJSON: %v", err)
+		t.Fatalf("runJSON: %v", err)
 	}
 
 	if r.Text == "" {

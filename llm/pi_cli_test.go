@@ -9,6 +9,7 @@ import (
 )
 
 func TestPiBuildArgs(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	p := &piCLI{model: "openrouter/deepseek/deepseek-v4-flash"}
 	joined := strings.Join(p.buildArgs("", ""), " ")
@@ -56,6 +57,18 @@ func TestPiBuildArgs(t *testing.T) {
 	if joinedEnv := strings.Join(p2.buildArgs("", ""), " "); !strings.Contains(joinedEnv, "--model openrouter/env-model") {
 		t.Errorf("DECIDE_MODEL not honored: %s", joinedEnv)
 	}
+
+	// AGENTROUTER_MODEL wins over DECIDE_MODEL when both are set (#261
+	// Phase 0 env-var neutralization).
+	t.Setenv(EnvModelAgentRouter, "openrouter/agentrouter-model")
+	joinedAgentRouter := strings.Join(p2.buildArgs("", ""), " ")
+	if !strings.Contains(joinedAgentRouter, "--model openrouter/agentrouter-model") {
+		t.Errorf("AGENTROUTER_MODEL not honored: %s", joinedAgentRouter)
+	}
+	if strings.Contains(joinedAgentRouter, "openrouter/env-model") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joinedAgentRouter)
+	}
+	t.Setenv(EnvModelAgentRouter, "")
 
 	// No --model when nothing resolves (pi's own default applies).
 	t.Setenv(EnvModel, "")

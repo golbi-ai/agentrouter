@@ -46,7 +46,8 @@ type AgentOpts struct {
 	MaxTurns int
 
 	// Model is the per-call model override. Empty means resolve via the
-	// DECIDE_MODEL env var, falling back to DefaultModel (see ResolveModel).
+	// AGENTROUTER_MODEL env var, falling back to DECIDE_MODEL, falling back
+	// to the package default (see ResolveModelWithDefault).
 	Model string
 
 	// SkipPermissions emits --permission-mode dontAsk when true.
@@ -80,6 +81,12 @@ type AgentOpts struct {
 // Captured for audit and potential post-hoc analysis. Result is the
 // observed tool result text (truncated for large outputs); ResultErr
 // reports whether the tool itself reported an error result.
+//
+// Exported because it is the element type of AgentResult.ToolCalls, and
+// AgentResult is itself a public, still-exported type
+// (propagate-agent-runner-interface) — callers that reference
+// AgentResult.ToolCalls by name (e.g. struct literals in tests) need the
+// type to be nameable.
 type ToolCall struct {
 	Name      string
 	Input     json.RawMessage
@@ -113,22 +120,28 @@ type AgentResult struct {
 }
 
 // Runner is the abstraction propagate uses to invoke an agentic
-// claude run. Production impl is ClaudeAgentRunner; tests inject a
-// fake. The interface keeps unit tests honest about the claude
-// subprocess boundary per test-claude-boundary-strategy.
+// claude run. Production impl is claudeAgentRunner; tests inject
+// FakeRunner, the supported public test double. The interface keeps
+// unit tests honest about the claude subprocess boundary per
+// test-claude-boundary-strategy.
 type Runner interface {
 	Run(opts AgentOpts) (*AgentResult, error)
 }
 
-// ClaudeAgentRunner is the production Runner backed by the claude
-// CLI. Stateless; safe to share across decisions.
-type ClaudeAgentRunner struct{}
+// claudeAgentRunner is the production Runner backed by the claude CLI.
+// Stateless; safe to share across decisions. Unexported: external callers
+// reach it only through the Runner interface (e.g. via a Provider that
+// implements Runner, obtained through a constructor such as NewClaudeCLI) —
+// there is no supported way to name the concrete type from outside pkg/llm,
+// consistent with every other provider's unexported concrete type
+// (pkg-llm-provider-architecture).
+type claudeAgentRunner struct{}
 
 // Run shells out to claude in agentic mode and parses the
 // stream-json output into an AgentResult. The subprocess always
 // uses --setting-sources project,local so user-level Claude Code
 // configuration cannot inject hooks or behavior into the run.
-func (ClaudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
+func (claudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
 	args := buildAgentArgs(opts)
 
 	var cmd *exec.Cmd
@@ -181,7 +194,7 @@ func (ClaudeAgentRunner) Run(opts AgentOpts) (*AgentResult, error) {
 func buildAgentArgs(opts AgentOpts) []string {
 	args := []string{"--print", "--output-format", "stream-json", "--verbose"}
 
-	args = append(args, "--model", ResolveModel(opts.Model))
+	args = append(args, "--model", resolveModel(opts.Model))
 
 	if opts.MaxTurns > 0 {
 		args = append(args, "--max-turns", strconv.Itoa(opts.MaxTurns))

@@ -22,9 +22,8 @@ type openAI struct {
 	model   string
 
 	// Construction-time, provider-specific options (not on the neutral Request).
-	routeProvider   string
-	reasoningEffort string
-	stripThinkTags  bool
+	routeProvider  string
+	stripThinkTags bool
 }
 
 var _ Provider = (*openAI)(nil)
@@ -36,12 +35,6 @@ type OpenAIOption func(*openAI)
 // "DeepSeek").
 func WithRouteProvider(p string) OpenAIOption {
 	return func(o *openAI) { o.routeProvider = p }
-}
-
-// WithReasoningEffort sets the reasoning budget on supporting endpoints
-// ("high", "medium", "low", ...).
-func WithReasoningEffort(effort string) OpenAIOption {
-	return func(o *openAI) { o.reasoningEffort = effort }
 }
 
 // WithStripThinkTags removes <think>...</think> reasoning blocks from Complete
@@ -75,7 +68,6 @@ type openaiReq struct {
 	Stream        bool                 `json:"stream,omitempty"`
 	StreamOptions *openaiStreamOptions `json:"stream_options,omitempty"`
 	Provider      *openaiRoute         `json:"provider,omitempty"`
-	Reasoning     *openaiReasoning     `json:"reasoning,omitempty"`
 }
 
 type openaiMessage struct {
@@ -90,10 +82,6 @@ type openaiStreamOptions struct {
 type openaiRoute struct {
 	Order          []string `json:"order"`
 	AllowFallbacks bool     `json:"allow_fallbacks"`
-}
-
-type openaiReasoning struct {
-	Effort string `json:"effort"`
 }
 
 type openaiUsage struct {
@@ -138,9 +126,6 @@ func (o *openAI) buildRequest(req Request, stream bool) openaiReq {
 	}
 	if o.routeProvider != "" {
 		out.Provider = &openaiRoute{Order: []string{o.routeProvider}, AllowFallbacks: false}
-	}
-	if o.reasoningEffort != "" {
-		out.Reasoning = &openaiReasoning{Effort: o.reasoningEffort}
 	}
 	return out
 }

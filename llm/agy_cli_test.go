@@ -22,6 +22,7 @@ func TestAgyBuildArgs(t *testing.T) {
 }
 
 func TestAgyBuildArgs_DefaultModel(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	a := &agyCLI{model: ""}
 	args := a.buildArgs("test")
@@ -32,6 +33,7 @@ func TestAgyBuildArgs_DefaultModel(t *testing.T) {
 }
 
 func TestAgyBuildArgs_EnvModelOverride(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "gemini-2.5-pro")
 	a := &agyCLI{model: ""}
 	joined := strings.Join(a.buildArgs("test"), " ")
@@ -43,6 +45,21 @@ func TestAgyBuildArgs_EnvModelOverride(t *testing.T) {
 	joined = strings.Join(a.buildArgs("test"), " ")
 	if !strings.Contains(joined, "--model explicit-model") {
 		t.Errorf("explicit model should beat env var; got: %s", joined)
+	}
+}
+
+// TestAgyBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL wins
+// over DECIDE_MODEL when both are set (#261 Phase 0 env-var neutralization).
+func TestAgyBuildArgs_AgentRouterModelOverride(t *testing.T) {
+	t.Setenv(EnvModel, "gemini-2.5-pro")
+	t.Setenv(EnvModelAgentRouter, "gemini-3.5-flash")
+	a := &agyCLI{model: ""}
+	joined := strings.Join(a.buildArgs("test"), " ")
+	if !strings.Contains(joined, "--model gemini-3.5-flash") {
+		t.Errorf("AGENTROUTER_MODEL not applied; got: %s", joined)
+	}
+	if strings.Contains(joined, "gemini-2.5-pro") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set; got: %s", joined)
 	}
 }
 

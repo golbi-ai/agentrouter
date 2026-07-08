@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -75,9 +74,10 @@ var (
 )
 
 // NewPiCLI returns a pi CLI provider. model may be empty to defer to the
-// DECIDE_MODEL env var; if both are empty, --model is omitted and pi uses
-// its own configured default. Models are provider-prefixed in pi's
-// namespace (e.g. "openrouter/deepseek/deepseek-v4-flash").
+// AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, --model is
+// omitted and pi uses its own configured default. Models are
+// provider-prefixed in pi's namespace (e.g.
+// "openrouter/deepseek/deepseek-v4-flash").
 func NewPiCLI(model string) Provider {
 	return &piCLI{model: model}
 }
@@ -89,7 +89,8 @@ func (p *piCLI) resolveModel(explicit string) string {
 	if p.model != "" {
 		return p.model
 	}
-	return os.Getenv(EnvModel)
+	v, _ := modelEnvOverride()
+	return v
 }
 
 // buildArgs assembles the pi argument list. The prompt is never an

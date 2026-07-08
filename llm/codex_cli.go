@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -67,8 +66,9 @@ var (
 )
 
 // NewCodexCLI returns a codex CLI provider. model may be empty to defer to
-// the DECIDE_MODEL env var; if both are empty, -m is omitted and codex uses
-// its own configured default (gpt-5.5 on codex-cli 0.142.5).
+// the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, -m is
+// omitted and codex uses its own configured default (gpt-5.5 on codex-cli
+// 0.142.5).
 func NewCodexCLI(model string) Provider {
 	return &codexCLI{model: model}
 }
@@ -80,7 +80,8 @@ func (c *codexCLI) resolveModel(explicit string) string {
 	if c.model != "" {
 		return c.model
 	}
-	return os.Getenv(EnvModel)
+	v, _ := modelEnvOverride()
+	return v
 }
 
 // buildArgs assembles the shared `codex exec` argument prefix. The prompt is

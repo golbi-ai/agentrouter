@@ -8,6 +8,7 @@ import (
 )
 
 func TestCursorBuildArgs(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	c := &cursorCLI{model: "composer-2.5-fast"}
 
@@ -58,6 +59,7 @@ func TestCursorBuildArgs(t *testing.T) {
 }
 
 func TestCursorBuildArgs_EnvModelOverride(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "claude-opus-4-8-high")
 	c := &cursorCLI{}
 	if joined := strings.Join(c.buildArgs("text", false, ""), " "); !strings.Contains(joined, "--model claude-opus-4-8-high") {
@@ -67,6 +69,22 @@ func TestCursorBuildArgs_EnvModelOverride(t *testing.T) {
 	c.model = "explicit-model"
 	if joined := strings.Join(c.buildArgs("text", false, ""), " "); !strings.Contains(joined, "--model explicit-model") {
 		t.Errorf("constructor model should beat env var: %s", joined)
+	}
+}
+
+// TestCursorBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL
+// wins over DECIDE_MODEL when both are set (#261 Phase 0 env-var
+// neutralization).
+func TestCursorBuildArgs_AgentRouterModelOverride(t *testing.T) {
+	t.Setenv(EnvModel, "claude-opus-4-8-high")
+	t.Setenv(EnvModelAgentRouter, "claude-sonnet-4-8")
+	c := &cursorCLI{}
+	joined := strings.Join(c.buildArgs("text", false, ""), " ")
+	if !strings.Contains(joined, "--model claude-sonnet-4-8") {
+		t.Errorf("AGENTROUTER_MODEL not applied: %s", joined)
+	}
+	if strings.Contains(joined, "claude-opus-4-8-high") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined)
 	}
 }
 

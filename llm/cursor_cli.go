@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 )
@@ -68,8 +67,8 @@ var (
 )
 
 // NewCursorCLI returns a Cursor CLI provider. model may be empty to defer to
-// the DECIDE_MODEL env var; if both are empty, --model is omitted and
-// cursor-agent uses the account's configured default model.
+// the AGENTROUTER_MODEL/DECIDE_MODEL env vars; if all are empty, --model is
+// omitted and cursor-agent uses the account's configured default model.
 func NewCursorCLI(model string) Provider {
 	return &cursorCLI{model: model}
 }
@@ -81,7 +80,8 @@ func (c *cursorCLI) resolveModel(explicit string) string {
 	if c.model != "" {
 		return c.model
 	}
-	return os.Getenv(EnvModel)
+	v, _ := modelEnvOverride()
+	return v
 }
 
 // buildArgs assembles the cursor-agent argument list. The prompt is never an

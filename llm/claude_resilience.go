@@ -64,7 +64,7 @@ func startClaudeGated(cmd *exec.Cmd) error {
 	return nil
 }
 
-// Retry policy for the batch entry points (Run, RunJSON). Deliberately
+// Retry policy for the batch entry points (Run, runJSON). Deliberately
 // bounded and deliberately narrow: an unrecognized failure is treated as
 // permanent by default, because claude-cli-error-surfacing's ambiguity is
 // real — an empty-output exit is usually transient but can be a terminal
@@ -130,7 +130,7 @@ var invokeRaw = runRaw
 // error runRaw already builds (which is not classified transient). Each
 // retry is surfaced to stderr — decide's LLM correction loops are visible,
 // never silent.
-func runRawWithRetry(opts Opts) (RunResult, error) {
+func runRawWithRetry(opts Opts) (runResult, error) {
 	var lastErr error
 	for attempt := 1; ; attempt++ {
 		result, err := invokeRaw(opts)
@@ -139,13 +139,13 @@ func runRawWithRetry(opts Opts) (RunResult, error) {
 		}
 		lastErr = err
 		if attempt >= llmRetryAttempts || !isTransientClaudeErr(err) {
-			return RunResult{}, lastErr
+			return runResult{}, lastErr
 		}
 		delay := retryDelay(attempt, claudeRetryBaseDelay)
 		fmt.Fprintf(os.Stderr, "  llm: transient claude failure (attempt %d/%d), retrying in %s: %s\n",
 			attempt, llmRetryAttempts, delay.Round(time.Second), truncateErr(lastErr, 200))
 		if !sleepCtx(opts.Ctx, delay) {
-			return RunResult{}, lastErr
+			return runResult{}, lastErr
 		}
 	}
 }

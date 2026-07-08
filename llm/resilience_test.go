@@ -89,7 +89,7 @@ func TestIsTransientClaudeErr(t *testing.T) {
 }
 
 // swapInvokeRaw substitutes the runRaw seam for a test.
-func swapInvokeRaw(t *testing.T, fn func(Opts) (RunResult, error)) {
+func swapInvokeRaw(t *testing.T, fn func(Opts) (runResult, error)) {
 	t.Helper()
 	prev := invokeRaw
 	invokeRaw = fn
@@ -99,12 +99,12 @@ func swapInvokeRaw(t *testing.T, fn func(Opts) (RunResult, error)) {
 func TestRunRawWithRetry_TransientThenSuccess(t *testing.T) {
 	shrinkRetryDelays(t)
 	calls := 0
-	swapInvokeRaw(t, func(Opts) (RunResult, error) {
+	swapInvokeRaw(t, func(Opts) (runResult, error) {
 		calls++
 		if calls < 3 {
-			return RunResult{}, errors.New("exit status 1: Overloaded")
+			return runResult{}, errors.New("exit status 1: Overloaded")
 		}
-		return RunResult{Text: "ok"}, nil
+		return runResult{Text: "ok"}, nil
 	})
 
 	res, err := runRawWithRetry(Opts{})
@@ -119,9 +119,9 @@ func TestRunRawWithRetry_TransientThenSuccess(t *testing.T) {
 func TestRunRawWithRetry_PermanentFailsImmediately(t *testing.T) {
 	shrinkRetryDelays(t)
 	calls := 0
-	swapInvokeRaw(t, func(Opts) (RunResult, error) {
+	swapInvokeRaw(t, func(Opts) (runResult, error) {
 		calls++
-		return RunResult{}, errors.New("exit status 1: Prompt is too long")
+		return runResult{}, errors.New("exit status 1: Prompt is too long")
 	})
 
 	if _, err := runRawWithRetry(Opts{}); err == nil {
@@ -135,9 +135,9 @@ func TestRunRawWithRetry_PermanentFailsImmediately(t *testing.T) {
 func TestRunRawWithRetry_TransientExhaustsBudget(t *testing.T) {
 	shrinkRetryDelays(t)
 	calls := 0
-	swapInvokeRaw(t, func(Opts) (RunResult, error) {
+	swapInvokeRaw(t, func(Opts) (runResult, error) {
 		calls++
-		return RunResult{}, errors.New("exit status 1: API Error: 429")
+		return runResult{}, errors.New("exit status 1: API Error: 429")
 	})
 
 	_, err := runRawWithRetry(Opts{})
@@ -155,9 +155,9 @@ func TestRunRawWithRetry_ContextEndsDuringBackoff(t *testing.T) {
 	calls := 0
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	swapInvokeRaw(t, func(Opts) (RunResult, error) {
+	swapInvokeRaw(t, func(Opts) (runResult, error) {
 		calls++
-		return RunResult{}, errors.New("exit status 1: Overloaded")
+		return runResult{}, errors.New("exit status 1: Overloaded")
 	})
 
 	start := time.Now()

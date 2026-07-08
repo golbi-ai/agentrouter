@@ -15,6 +15,7 @@ func TestNewKiroCLI(t *testing.T) {
 }
 
 func TestKiroBuildArgs(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	k := &kiroCLI{model: "deepseek-3.2"}
 	joined := strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
@@ -58,6 +59,7 @@ func TestKiroBuildArgs(t *testing.T) {
 }
 
 func TestKiroBuildArgs_EnvModelOverride(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "minimax-m2.5")
 	k := &kiroCLI{}
 	joined := strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
@@ -69,6 +71,22 @@ func TestKiroBuildArgs_EnvModelOverride(t *testing.T) {
 	joined = strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
 	if !strings.Contains(joined, "--model explicit-model") {
 		t.Errorf("constructor model should beat env var: %s", joined)
+	}
+}
+
+// TestKiroBuildArgs_AgentRouterModelOverride pins that AGENTROUTER_MODEL
+// wins over DECIDE_MODEL when both are set (#261 Phase 0 env-var
+// neutralization).
+func TestKiroBuildArgs_AgentRouterModelOverride(t *testing.T) {
+	t.Setenv(EnvModel, "minimax-m2.5")
+	t.Setenv(EnvModelAgentRouter, "claude-haiku-4.5")
+	k := &kiroCLI{}
+	joined := strings.Join(k.buildArgs(kiroBatchTrust, ""), " ")
+	if !strings.Contains(joined, "--model claude-haiku-4.5") {
+		t.Errorf("AGENTROUTER_MODEL not applied: %s", joined)
+	}
+	if strings.Contains(joined, "minimax-m2.5") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined)
 	}
 }
 

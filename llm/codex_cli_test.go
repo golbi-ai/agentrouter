@@ -9,6 +9,7 @@ import (
 )
 
 func TestCodexBuildArgs(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	c := &codexCLI{model: "gpt-5.5-codex"}
 	batch := c.batchArgs()
@@ -55,6 +56,17 @@ func TestCodexBuildArgs(t *testing.T) {
 	if !strings.Contains(joined4, "-m env-model") {
 		t.Errorf("DECIDE_MODEL not honored: %s", joined4)
 	}
+
+	// AGENTROUTER_MODEL wins over DECIDE_MODEL when both are set (#261
+	// Phase 0 env-var neutralization).
+	t.Setenv(EnvModelAgentRouter, "agentrouter-model")
+	joined5 := strings.Join(c2.batchArgs(), " ")
+	if !strings.Contains(joined5, "-m agentrouter-model") {
+		t.Errorf("AGENTROUTER_MODEL not honored: %s", joined5)
+	}
+	if strings.Contains(joined5, "env-model") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined5)
+	}
 }
 
 // TestCodexAgentArgs_CdPinsWorkspace guards the --cd flag: codex resolves
@@ -63,6 +75,7 @@ func TestCodexBuildArgs(t *testing.T) {
 // trusted-directory posture: no --skip-git-repo-check (propagate always
 // runs at a git root).
 func TestCodexAgentArgs_CdPinsWorkspace(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	c := &codexCLI{}
 	args := c.agentArgs("", `C:\work\repo`)

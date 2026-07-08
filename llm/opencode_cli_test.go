@@ -9,6 +9,7 @@ import (
 )
 
 func TestOpencodeBuildArgs(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{model: "openrouter/deepseek/deepseek-v4-flash"}
 	joined := strings.Join(o.buildArgs("json", ""), " ")
@@ -42,10 +43,35 @@ func TestOpencodeBuildArgs(t *testing.T) {
 	}
 }
 
+// TestOpencodeBuildArgs_AgentRouterModelOverride pins that DECIDE_MODEL
+// fills in when the constructor model is empty, and that AGENTROUTER_MODEL
+// wins over DECIDE_MODEL when both are set (#261 Phase 0 env-var
+// neutralization).
+func TestOpencodeBuildArgs_AgentRouterModelOverride(t *testing.T) {
+	o := &opencodeCLI{}
+
+	t.Setenv(EnvModelAgentRouter, "")
+	t.Setenv(EnvModel, "openrouter/env-model")
+	joined := strings.Join(o.buildArgs("", ""), " ")
+	if !strings.Contains(joined, "-m openrouter/env-model") {
+		t.Errorf("DECIDE_MODEL not honored: %s", joined)
+	}
+
+	t.Setenv(EnvModelAgentRouter, "openrouter/agentrouter-model")
+	joined = strings.Join(o.buildArgs("", ""), " ")
+	if !strings.Contains(joined, "-m openrouter/agentrouter-model") {
+		t.Errorf("AGENTROUTER_MODEL not honored: %s", joined)
+	}
+	if strings.Contains(joined, "openrouter/env-model") {
+		t.Errorf("DECIDE_MODEL should not win when AGENTROUTER_MODEL is set: %s", joined)
+	}
+}
+
 // TestOpencodeRunArgs_DirPinsWorkspace guards the --dir flag: opencode
 // resolves its workspace via project detection and ignores the process cwd
 // (verified live), so agent runs must pin it explicitly.
 func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 	args := o.buildArgs("json", "")
@@ -61,6 +87,7 @@ func TestOpencodeRunArgs_DirPinsWorkspace(t *testing.T) {
 // completions, so Request.Cwd must surface as --dir (and be absent when no
 // Cwd is set — the inherit-CWD default).
 func TestOpencodeBatchArgs_CwdPinsWorkspace(t *testing.T) {
+	t.Setenv(EnvModelAgentRouter, "")
 	t.Setenv(EnvModel, "")
 	o := &opencodeCLI{}
 
