@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in agentrouter is broken or behaves unexpectedly.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing: check whether this is actually a vulnerability report
+        (credential leakage, auth bypass, unexpected code execution). If so,
+        use [private vulnerability reporting](https://github.com/golbi-ai/agentrouter/security/advisories/new)
+        instead of a public issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: agentrouter version
+      description: The git tag or commit you're on (`go list -m github.com/golbi-ai/agentrouter`, or the tag from `go.mod`).
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      description: Which backend does this bug involve?
+      options:
+        - claude
+        - opencode
+        - codex
+        - cursor
+        - pi
+        - kiro
+        - agy
+        - anthropic
+        - openai (or OpenAI-compatible endpoint)
+        - gemini
+        - Not provider-specific
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal repro
+      description: |
+        The smallest Go program that reproduces the problem. Include the
+        exact constructor call and request/options you passed. Strip out
+        anything unrelated to the failure.
+      render: go
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error text or output. Redact any API keys or tokens before pasting.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: no-secrets
+    attributes:
+      label: Confirmation
+      options:
+        - label: I have checked my repro, logs, and error output above and confirm they contain no API keys, tokens, or other secrets.
+          required: true
