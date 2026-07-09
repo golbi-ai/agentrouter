@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a new capability or change to agentrouter (not a new adapter — use the adapter proposal template for that).
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a new agent-CLI or HTTP provider, use the **New adapter proposal**
+        template instead — it asks for the details a provider addition
+        actually needs.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that agentrouter doesn't support today? Include the concrete use case, not just the missing feature.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What would you want the API or behavior to look like? A sketch of the Go signature or usage is helpful.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve the problem, including workarounds you're using today, and why they fall short.
+    validations:
+      required: false

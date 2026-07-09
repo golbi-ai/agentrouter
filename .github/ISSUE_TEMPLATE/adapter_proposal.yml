@@ -1,0 +1,89 @@
+name: New adapter proposal
+description: Propose adding a new agent CLI or HTTP provider to agentrouter.
+labels:
+  - adapter-proposal
+body:
+  - type: markdown
+    attributes:
+      value: |
+        agentrouter accepts external adapter contributions during v0.x, but
+        the bar is deliberately high. **Open this proposal and get a
+        maintainer acknowledgment before sending a PR** — see
+        [CONTRIBUTING.md](../../CONTRIBUTING.md#adding-a-provider) for the
+        full policy. Filling this out well is most of the review.
+
+  - type: input
+    id: provider-name
+    attributes:
+      label: Provider name
+      description: The stable, lowercase ID this provider would use (the `ProviderFacts` map key and the value your own code would key on).
+      placeholder: e.g. "aider"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      description: Is this an agent CLI (shelled out to via exec.Command) or a direct HTTP API?
+      options:
+        - Agent CLI
+        - HTTP
+    validations:
+      required: true
+
+  - type: textarea
+    id: auth-model
+    attributes:
+      label: Auth model
+      description: |
+        How does this provider authenticate? Pick the closest fit and explain:
+        - its own CLI login / subscription credential store, with no caller-supplied key (`AuthOwnCLILogin`)
+        - a caller-supplied API key passed in at construction, no credential store of its own (`AuthCallerAPIKey`)
+        - either of the above depending on how it's constructed (`AuthEither`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: model-resolution
+    attributes:
+      label: How are models resolved?
+      description: |
+        When the caller passes no explicit model, what happens? Pick the
+        closest fit and explain:
+        - the provider has its own package-level default model (`ModelResolutionPackageDefault`)
+        - no package default; an empty model defers to the underlying CLI's own configured default (`ModelResolutionCLIDefault`)
+        - the constructor requires an already-resolved model id from the caller (`ModelResolutionCallerRequired`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: binary-or-endpoint
+    attributes:
+      label: Binary name (agent CLI) or API base (HTTP)
+      description: For an agent CLI, the binary name probed on PATH. For HTTP, the vendor API this would call.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: commitments
+    attributes:
+      label: Contribution commitments
+      description: The bar for an accepted adapter PR, per CONTRIBUTING.md.
+      options:
+        - label: I will add a complete `facts.go` `ProviderFact` row (ID, BinaryName, Kind, Auth, ModelResolution — BinaryName stays empty for HTTP providers) and a registry entry, fitting the existing provider contract — no new exported base type, framework, or plugin interface.
+          required: true
+        - label: I will add an integration test behind the `integration` build tag, named `TestIntegration<Provider>`, that skips cleanly when its precondition (binary/credential) is absent.
+          required: true
+        - label: My adapter introduces zero new go.mod dependencies and reads no configuration from environment variables — models, keys, and routing are explicit arguments (stripping the inherited environment before spawning a subprocess, as the existing adapters do, is fine and expected).
+          required: true
+        - label: I understand fork PRs don't receive repo secrets, so a maintainer will need to run the live integration leg for this provider before merge.
+          required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Links to the provider's CLI/API docs, quirks a reviewer should know about, open questions.
+    validations:
+      required: false
