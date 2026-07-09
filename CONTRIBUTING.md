@@ -128,18 +128,22 @@ To be accepted, the PR must:
 
 2. **Fit the existing contract exactly** — a `ProviderFacts` entry in
    `llm/facts.go` (`ID`, `BinaryName`, `Kind`, `Auth`, `ModelResolution`,
-   all filled in) plus a concrete adapter type and its own per-provider
+   with every applicable field filled in — `BinaryName` stays empty for
+   HTTP providers) plus a concrete adapter type and its own per-provider
    constructor returning `Provider`, built on the existing shared,
    unexported helpers. No new exported base type, framework, or plugin
    interface.
 3. **Add zero new `go.mod` dependencies.** This module is deliberately
    dependency-free (standard library only). An adapter that needs a
    third-party client library is not a fit as a built-in provider.
-4. **Read no environment variables.** Models, keys, and every other
-   per-call choice are explicit constructor/call arguments — see the
-   env-free configuration contract in `decisions/`. This applies to the
-   adapter's runtime code; the integration test for it may read a
-   credential env var to gate itself (see below).
+4. **Read no configuration from environment variables.** Models, keys,
+   and every other per-call choice are explicit constructor/call
+   arguments — see the env-free configuration contract in `decisions/`.
+   Note the contract forbids *reading configuration from* the
+   environment, not touching it: calling `os.Environ()` to strip vendor
+   config vars before spawning a subprocess, as every existing agent-CLI
+   adapter does, is expected. The integration test for the adapter may
+   read a credential env var to gate itself (see below).
 5. **Ship an integration test** behind the `integration` build tag, named
    `TestIntegration<Provider>` to match the existing convention in
    `llm/*_integration_test.go`, that skips cleanly when its precondition

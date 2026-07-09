@@ -71,11 +71,11 @@ body:
       label: Contribution commitments
       description: The bar for an accepted adapter PR, per CONTRIBUTING.md.
       options:
-        - label: I will add a complete `facts.go` `ProviderFact` row (ID, BinaryName, Kind, Auth, ModelResolution) and a registry entry, fitting the existing provider contract — no new exported base type, framework, or plugin interface.
+        - label: I will add a complete `facts.go` `ProviderFact` row (ID, BinaryName, Kind, Auth, ModelResolution — BinaryName stays empty for HTTP providers) and a registry entry, fitting the existing provider contract — no new exported base type, framework, or plugin interface.
           required: true
         - label: I will add an integration test behind the `integration` build tag, named `TestIntegration<Provider>`, that skips cleanly when its precondition (binary/credential) is absent.
           required: true
-        - label: My adapter introduces zero new go.mod dependencies and reads no environment variables in library runtime code (agentrouter is dependency-free and env-free by design).
+        - label: My adapter introduces zero new go.mod dependencies and reads no configuration from environment variables — models, keys, and routing are explicit arguments (stripping the inherited environment before spawning a subprocess, as the existing adapters do, is fine and expected).
           required: true
         - label: I understand fork PRs don't receive repo secrets, so a maintainer will need to run the live integration leg for this provider before merge.
           required: true
