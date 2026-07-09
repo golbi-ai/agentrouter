@@ -37,7 +37,8 @@ This repo follows Design Driven Development: decisions are documented
 *before* code is written, and `decisions/` is the record of what was
 decided and why. This is unusual for a public Go module — most contributors
 won't have seen this workflow before — so read this section even if you've
-contributed to other Go projects.
+contributed to other Go projects. The [decide docs](https://decide.golbi.ai/docs)
+cover the workflow and tooling in more detail.
 
 Install `decide`:
 
@@ -46,7 +47,9 @@ curl -fsSL https://decide.golbi.ai/install.sh | sh
 ```
 
 `golbi-ai/decide`'s source is a private repo, but its releases and this
-installer are public — no token or `go install` needed.
+installer are public — no token or `go install` needed. See the
+[install page](https://decide.golbi.ai/install) for details and other
+install options.
 
 Before any non-trivial change:
 
