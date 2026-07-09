@@ -1,10 +1,15 @@
-// Package llm is a model-agnostic provider abstraction for LLM completions
-// and streaming, with implementations for agent CLIs (claude, agy/Antigravity,
-// opencode, codex, cursor-agent, pi, kiro-cli) and HTTP APIs (the Anthropic
-// Messages API, OpenAI-compatible Chat Completions endpoints — OpenAI,
-// Ollama, OpenRouter, DeepSeek, vLLM, ... — and the Gemini Generate Content
-// API). Agent-CLI providers additionally implement the Runner surface for
-// agentic, tool-using runs.
+// Package llm provides one Go interface over the major coding-agent CLIs
+// (Claude Code, OpenAI Codex, Cursor, opencode, pi, AWS Kiro, Google
+// Antigravity) and LLM HTTP APIs (Anthropic, OpenAI-compatible endpoints
+// such as OpenAI, Ollama, OpenRouter, DeepSeek, and vLLM, and Gemini) for
+// batch completions, streaming, and agentic tool-using runs.
+//
+// It is a model-agnostic provider abstraction: the agent CLIs (claude,
+// agy/Antigravity, opencode, codex, cursor-agent, pi, kiro-cli) and the
+// HTTP APIs (the Anthropic Messages API, OpenAI-compatible Chat Completions
+// endpoints, the Gemini Generate Content API) all sit behind the same
+// Provider, Request, and Response types. Agent-CLI providers additionally
+// implement the Runner surface for agentic, tool-using runs.
 //
 // It is a public, shared package with a committed API surface — keep
 // additions minimal and consult README.md for the versioning policy before

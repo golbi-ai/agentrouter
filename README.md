@@ -1,15 +1,43 @@
-# agentrouter
+# agentrouter — one Go interface for every major coding-agent CLI and LLM API
 
-A single Go interface over agent CLIs (claude, opencode, codex, cursor-agent,
-pi, kiro-cli, agy) and HTTP LLM providers (Anthropic, OpenAI-compatible
-endpoints, Gemini) — one `Provider` to construct, one `Request`/`Response`
-shape to program against, regardless of which backend answers the call.
+[![Go Reference](https://pkg.go.dev/badge/github.com/golbi-ai/agentrouter/llm.svg)](https://pkg.go.dev/github.com/golbi-ai/agentrouter/llm)
+[![Go Report Card](https://goreportcard.com/badge/github.com/golbi-ai/agentrouter)](https://goreportcard.com/report/github.com/golbi-ai/agentrouter)
+[![CI](https://github.com/golbi-ai/agentrouter/actions/workflows/ci.yml/badge.svg)](https://github.com/golbi-ai/agentrouter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/golbi-ai/agentrouter)](https://github.com/golbi-ai/agentrouter/releases)
+[![License](https://img.shields.io/github/license/golbi-ai/agentrouter)](LICENSE)
+
+Drive **Claude Code** (`claude`), **OpenAI Codex** (`codex`), **Cursor**
+(`cursor-agent`), **opencode**, **AWS Kiro** (`kiro-cli`), **Google
+Antigravity** (`agy`), and the **pi coding agent** (`pi`) from Go through a
+single `Provider` interface — or call the Anthropic, OpenAI-compatible
+(OpenAI, Ollama, OpenRouter, DeepSeek, vLLM), and Gemini HTTP APIs with the
+same `Request`/`Response` shapes, regardless of which backend answers the
+call. Pure stdlib — zero dependencies.
 
 The library is billing-agnostic: it constructs providers, routes requests,
 and reports each vendor's own usage counters faithfully (including
 vendor-reported cost, where the vendor reports one). It has no concept of
 pricing plans, metering, or subscription-terms judgments — that policy
 belongs in the calling application.
+
+## Who this is for
+
+You're building a CLI tool, TUI, or backend in Go that should work with
+whatever coding agent your user already has installed and logged in —
+Claude Code, Codex, Cursor, opencode, Kiro, Antigravity, pi — without
+hardcoding one vendor. agentrouter turns "which agent?" into a config
+value instead of an architecture decision:
+
+- **Agent-CLI orchestration** — shell out to the user's own authenticated
+  agent CLI (their login, their machine) through one `Runner` interface.
+- **Multi-provider batch and streaming** — the same `Request`/`Response`
+  code path whether the answer comes from a local agent CLI or a vendor
+  HTTP API.
+- **Installed-agent detection** — [`ProviderFacts`](llm/facts.go) carries
+  each backend's binary name, so probing what's on `PATH` is an
+  `exec.LookPath` loop, not a hardcoded list.
+- **Testing without subprocesses** — `FakeRunner` is a supported public
+  test double for `Runner`-dependent code.
 
 ## Install
 
@@ -91,20 +119,22 @@ See the `llm` package doc comment for details.
 ## Providers
 
 `llm/facts.go` is the source of truth for this table (`ProviderFacts`); the
-columns below mirror its fields.
+fact columns below (ID, Kind, Binary, Auth) mirror its fields. The Product
+column is a display label for orientation only — deliberately kept out of
+`ProviderFacts`, which carries routing facts, not menu labels.
 
-| ID          | Kind       | Binary        | Auth              |
-|-------------|------------|---------------|-------------------|
-| `claude`    | agent-cli  | `claude`      | own CLI login     |
-| `opencode`  | agent-cli  | `opencode`    | own login or caller-supplied key (BYO-key bridge) |
-| `codex`     | agent-cli  | `codex`       | own CLI login     |
-| `cursor`    | agent-cli  | `cursor-agent`| own CLI login     |
-| `pi`        | agent-cli  | `pi`          | own CLI login     |
-| `kiro`      | agent-cli  | `kiro-cli`    | own CLI login     |
-| `agy`       | agent-cli  | `agy`         | own CLI login     |
-| `anthropic` | http       | —             | caller-supplied API key |
-| `openai`    | http       | —             | caller-supplied API key |
-| `gemini`    | http       | —             | caller-supplied API key |
+| ID          | Product                  | Kind       | Binary        | Auth              |
+|-------------|--------------------------|------------|---------------|-------------------|
+| `claude`    | Claude Code (Anthropic)  | agent-cli  | `claude`      | own CLI login     |
+| `opencode`  | opencode                 | agent-cli  | `opencode`    | own login or caller-supplied key (BYO-key bridge) |
+| `codex`     | Codex CLI (OpenAI)       | agent-cli  | `codex`       | own CLI login     |
+| `cursor`    | Cursor CLI               | agent-cli  | `cursor-agent`| own CLI login     |
+| `pi`        | pi coding agent          | agent-cli  | `pi`          | own CLI login     |
+| `kiro`      | Kiro CLI (AWS)           | agent-cli  | `kiro-cli`    | own CLI login     |
+| `agy`       | Antigravity CLI (Google) | agent-cli  | `agy`         | own CLI login     |
+| `anthropic` | Anthropic Messages API   | http       | —             | caller-supplied API key |
+| `openai`    | OpenAI-compatible Chat Completions (OpenAI, Ollama, OpenRouter, DeepSeek, vLLM, ...) | http | — | caller-supplied API key |
+| `gemini`    | Gemini Generate Content API | http    | —             | caller-supplied API key |
 
 "agent-cli" providers shell out to an installed, authenticated CLI binary;
 "http" providers call a vendor HTTP API directly with a key you supply at
@@ -175,6 +205,51 @@ versions until `v1.0.0`.
 
 Downstream consumers pin the same tag and bump
 together rather than tracking `main`.
+
+## FAQ
+
+### How do I call Claude Code from Go?
+
+Construct the provider with `llm.NewClaudeCLI("")` (empty model uses the
+package default) and either call `Complete`/`Stream` for one-shot requests
+or type-assert to `llm.Runner` for agentic, tool-using runs — see
+[Agentic runs](#agentic-runs). The library shells out to the `claude`
+binary already installed and logged in on the machine.
+
+### How do I run Codex, Cursor, or another agent CLI programmatically?
+
+The same way: `NewCodexCLI`, `NewCursorCLI`, `NewOpencodeCLI`, `NewPiCLI`,
+`NewKiroCLI`, and `NewAgyCLI` all return the same `Provider` interface, and
+all implement `Runner`. Switching agents is a constructor swap, not a
+rewrite.
+
+### How do I detect which agent CLIs a user has installed?
+
+Iterate [`ProviderFacts`](llm/facts.go) and probe each agent-CLI entry's
+`BinaryName` with `exec.LookPath`. That's the complete detection story —
+no config file, no registry.
+
+### How is this different from a single-vendor SDK?
+
+Vendor SDKs (the Claude Agent SDK, openai-go, ...) go deep on one backend.
+agentrouter is the thin, uniform seam across many: one `Provider` /
+`Request` / `Response` shape over seven agent CLIs and three HTTP API
+families. If your application must work with whichever backend the user
+happens to have, this is the layer for that — and nothing stops you from
+also using a vendor SDK where you need vendor-specific depth.
+
+### Does agentrouter track cost or usage?
+
+It reports each vendor's own usage counters faithfully via `Stats` —
+tokens, and cost only where the vendor itself reports one. It is
+deliberately billing-agnostic: no pricing tables, no plans, no quota
+logic. That policy belongs in the calling application.
+
+### Does it read environment variables?
+
+No. Models and API keys are explicit constructor/call arguments — see
+[Configuration](#configuration). If you want an environment-variable
+override, resolve it in your application and pass the result in.
 
 ## Decision records
 
