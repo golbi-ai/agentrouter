@@ -1,4 +1,4 @@
-# agentrouter — one Go interface for every major coding-agent CLI and LLM API
+# AgentRouter — one Go interface for every major coding-agent CLI and LLM API
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/golbi-ai/agentrouter/llm.svg)](https://pkg.go.dev/github.com/golbi-ai/agentrouter/llm)
 [![Go Report Card](https://goreportcard.com/badge/github.com/golbi-ai/agentrouter)](https://goreportcard.com/report/github.com/golbi-ai/agentrouter)
@@ -25,7 +25,7 @@ belongs in the calling application.
 You're building a CLI tool, TUI, or backend in Go that should work with
 whatever coding agent your user already has installed and logged in —
 Claude Code, Codex, Cursor, opencode, Kiro, Antigravity, pi — without
-hardcoding one vendor. agentrouter turns "which agent?" into a config
+hardcoding one vendor. AgentRouter turns "which agent?" into a config
 value instead of an architecture decision:
 
 - **Agent-CLI orchestration** — shell out to the user's own authenticated
@@ -232,13 +232,13 @@ no config file, no registry.
 ### How is this different from a single-vendor SDK?
 
 Vendor SDKs (the Claude Agent SDK, openai-go, ...) go deep on one backend.
-agentrouter is the thin, uniform seam across many: one `Provider` /
+AgentRouter is the thin, uniform seam across many: one `Provider` /
 `Request` / `Response` shape over seven agent CLIs and three HTTP API
 families. If your application must work with whichever backend the user
 happens to have, this is the layer for that — and nothing stops you from
 also using a vendor SDK where you need vendor-specific depth.
 
-### Does agentrouter track cost or usage?
+### Does AgentRouter track cost or usage?
 
 It reports each vendor's own usage counters faithfully via `Stats` —
 tokens, and cost only where the vendor itself reports one. It is

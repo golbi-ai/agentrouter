@@ -19,7 +19,7 @@ private advisory instead and we'll close the public issue.
 
 ## Supported versions
 
-agentrouter is pre-1.0 (`v0.x`). Only the latest `v0.x` release is
+AgentRouter is pre-1.0 (`v0.x`). Only the latest `v0.x` release is
 supported for security fixes; there is no backport policy to older `v0.x`
 tags. Once `v1.0.0` ships, this section will be updated with a real support
 window.
