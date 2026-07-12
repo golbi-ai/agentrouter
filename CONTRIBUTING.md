@@ -33,7 +33,7 @@ Two additional test legs exist and are **not** part of the default suite:
 
 ## The DDD workflow
 
-This repo follows Design Driven Development: decisions are documented
+This repo follows Decision-Driven Development: decisions are documented
 *before* code is written, and `decisions/` is the record of what was
 decided and why. This is unusual for a public Go module — most contributors
 won't have seen this workflow before — so read this section even if you've
