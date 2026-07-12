@@ -180,7 +180,7 @@ together rather than tracking `main`.
 
 `decisions/` carries this module's architecture decision records, migrated
 from the parent project at extraction and maintained going forward with the
-[`decide`](https://github.com/golbi-ai/decide) Design Driven Development
+[`decide`](https://decide.golbi.ai) Decision-Driven Development
 tool. Each file documents one decision, its rationale, and the alternatives
 considered — see `AGENTS.md` for the workflow.
 

@@ -1,6 +1,6 @@
-# Design Driven Development — Agent Guidance
+# Decision-Driven Development — Agent Guidance
 
-This repo follows Design Driven Development (DDD): decisions are documented
+This repo follows Decision-Driven Development (DDD): decisions are documented
 before code is written, and code review checks that a diff expresses a
 decision rather than an accidental choice. Decision quality is the
 bottleneck here, not code production rate.

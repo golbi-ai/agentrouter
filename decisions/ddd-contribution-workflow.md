@@ -7,7 +7,7 @@ status: current
 confidence: high
 source: log
 decision: |
-    Design Driven Development is binding on all contributors, external humans included, not
+    Decision-Driven Development is binding on all contributors, external humans included, not
     agents only. Before any non-trivial change a contributor runs a decision-store check and
     reads its full output; records reasoning as choices are made; and runs capture before
     committing so each decision file lands with its check/log trail attached. Files under the
