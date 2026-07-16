@@ -346,7 +346,7 @@ func TestUsageTotalInputTokens(t *testing.T) {
 }
 
 func TestApplyBatchPolicy_ForcesIsolation(t *testing.T) {
-	// Batch entry points (Run, runJSON) must force IsolateSettings = true
+	// Batch entry points (Run, runStreamJSON) must force IsolateSettings = true
 	// regardless of what the caller passed, so subprocess claude calls do
 	// not inherit user-level settings or hooks.
 	got := applyBatchPolicy(Opts{Prompt: "hello"})
@@ -379,8 +379,9 @@ func TestBuildArgs_JSONOutputFormat(t *testing.T) {
 	}
 }
 
-// TestCLIJSONSchema invokes the real Claude CLI and validates that the JSON
-// envelope contains every field Stats/Usage depend on. Gated behind
+// TestCLIJSONSchema invokes the real Claude CLI and validates that the
+// stream-json result event (the batch Complete path) and the JSON envelope
+// contain every field Stats/Usage depend on. Gated behind
 // DECIDE_INTEGRATION=1 (or its AGENTROUTER_INTEGRATION=1 alias) so it never
 // runs in normal go test or CI.
 func TestCLIJSONSchema(t *testing.T) {
@@ -391,16 +392,16 @@ func TestCLIJSONSchema(t *testing.T) {
 		t.Skip("claude CLI not on PATH")
 	}
 
-	r, err := runJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
+	r, err := runStreamJSON(Opts{Prompt: "say just the word hello", Model: "haiku"})
 	if err != nil {
-		t.Fatalf("runJSON: %v", err)
+		t.Fatalf("runStreamJSON: %v", err)
 	}
 
 	if r.Text == "" {
 		t.Error("expected non-empty text result")
 	}
 	if r.Stats == nil {
-		t.Fatal("Stats should be non-nil from JSON output")
+		t.Fatal("Stats should be non-nil from stream-json output")
 	}
 
 	// Verify Stats fields are populated (not just zero-value defaults).
@@ -530,5 +531,75 @@ func TestClaudeEnv(t *testing.T) {
 	// targeted, not a wholesale env wipe.
 	if got["DECIDE_ENV_TEST_CONTROL"] != "keep-me" {
 		t.Errorf("DECIDE_ENV_TEST_CONTROL = %q, want unrelated vars preserved", got["DECIDE_ENV_TEST_CONTROL"])
+	}
+}
+
+// parseStreamJSONResult assembles the batch Complete response from stream-json
+// events. The live failure mode it guards against: a long turn split across
+// two assistant messages whose result event carries only the second message,
+// front-truncating the completion.
+func TestParseStreamJSONResultMultiMessage(t *testing.T) {
+	data := []byte(`{"type":"system","subtype":"init","session_id":"s1"}
+{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"{\"first\":1,"}]}}
+{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"\"second\":2}"}]}}
+{"type":"result","subtype":"success","session_id":"s1","result":"\"second\":2}","duration_ms":1200,"duration_api_ms":900,"num_turns":1,"total_cost_usd":0.05,"modelUsage":{"claude-sonnet-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":20,"cacheCreationInputTokens":10}}}`)
+	r, err := parseStreamJSONResult(data)
+	if err != nil {
+		t.Fatalf("parseStreamJSONResult: %v", err)
+	}
+	if r.Text != `{"first":1,"second":2}` {
+		t.Fatalf("Text = %q, want the full concatenated turn", r.Text)
+	}
+	if r.SessionID != "s1" {
+		t.Fatalf("SessionID = %q", r.SessionID)
+	}
+	if r.Stats == nil || r.Stats.DurationMS != 1200 || r.Stats.DurationAPIMS != 900 || r.Stats.NumTurns != 1 {
+		t.Fatalf("Stats = %+v", r.Stats)
+	}
+	if r.Stats.Usage.InputTokens != 100 || r.Stats.Usage.OutputTokens != 50 ||
+		r.Stats.Usage.CacheReadInputTokens != 20 || r.Stats.Usage.CacheCreationInputTokens != 10 {
+		t.Fatalf("Usage = %+v, want modelUsage-summed values", r.Stats.Usage)
+	}
+}
+
+func TestParseStreamJSONResultSameMessageRewriteKeepsLast(t *testing.T) {
+	data := []byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"draft"}]}}
+{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"final answer"}]}}
+{"type":"result","subtype":"success","result":"final answer"}`)
+	r, err := parseStreamJSONResult(data)
+	if err != nil {
+		t.Fatalf("parseStreamJSONResult: %v", err)
+	}
+	if r.Text != "final answer" {
+		t.Fatalf("Text = %q, want the rewrite to win within one message", r.Text)
+	}
+}
+
+func TestParseStreamJSONResultFallsBackToResultText(t *testing.T) {
+	data := []byte(`{"type":"result","subtype":"success","result":"envelope only","usage":{"input_tokens":5,"output_tokens":2}}`)
+	r, err := parseStreamJSONResult(data)
+	if err != nil {
+		t.Fatalf("parseStreamJSONResult: %v", err)
+	}
+	if r.Text != "envelope only" {
+		t.Fatalf("Text = %q, want result-event fallback", r.Text)
+	}
+	if r.Stats == nil || r.Stats.Usage.InputTokens != 5 {
+		t.Fatalf("Stats = %+v, want top-level usage fallback", r.Stats)
+	}
+}
+
+func TestParseStreamJSONResultErrorAndEmpty(t *testing.T) {
+	if _, err := parseStreamJSONResult([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}`)); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("is_error result must surface as error, got %v", err)
+	}
+	if _, err := parseStreamJSONResult(nil); err == nil {
+		t.Fatal("empty stream output must be an error, matching the json path's parse failure")
+	}
+	// Malformed lines are skipped, matching the streaming goroutine's posture.
+	data := []byte("not json\n" + `{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}`)
+	r, err := parseStreamJSONResult(data)
+	if err != nil || r.Text != "ok" {
+		t.Fatalf("malformed-line tolerance: text=%q err=%v", r.Text, err)
 	}
 }

@@ -48,3 +48,76 @@ func TestSplit(t *testing.T) {
 		t.Errorf("tail = %q, want %q", tail, "just ask")
 	}
 }
+
+// A long single-turn generation spans several assistant messages; the CLI's
+// result field carries only the last of them. The assembler must keep every
+// message, distinguish same-message rewrites from new messages by message id,
+// and prefer the assembled text over the result text.
+func TestStreamAssemblerMultiMessage(t *testing.T) {
+	a := &streamAssembler{}
+
+	if chunk, replace := a.apply("m1", "Hello"); chunk != "Hello" || replace {
+		t.Fatalf("first event: chunk=%q replace=%v", chunk, replace)
+	}
+	if chunk, replace := a.apply("m1", "Hello world"); chunk != " world" || replace {
+		t.Fatalf("same-message extension: chunk=%q replace=%v", chunk, replace)
+	}
+	// New message id: the prior message is retained, the new text appends.
+	if chunk, replace := a.apply("m2", ", and more"); chunk != ", and more" || replace {
+		t.Fatalf("new message: chunk=%q replace=%v", chunk, replace)
+	}
+	if got := a.text(); got != "Hello world, and more" {
+		t.Fatalf("assembled text = %q", got)
+	}
+	// The result field holds only the last message; assembled text wins.
+	if got := a.finalText(", and more"); got != "Hello world, and more" {
+		t.Fatalf("finalText = %q", got)
+	}
+}
+
+func TestStreamAssemblerSameMessageRewriteReplaces(t *testing.T) {
+	a := &streamAssembler{}
+	a.apply("m1", "first message")
+	a.apply("m2", "draft answer")
+	chunk, replace := a.apply("m2", "rewritten answer")
+	if !replace {
+		t.Fatal("same-id non-prefix re-emission must be a replacement")
+	}
+	// Replace chunks carry the full streamed text, so completed messages survive.
+	if chunk != "first messagerewritten answer" {
+		t.Fatalf("replacement chunk = %q", chunk)
+	}
+	if got := a.text(); got != "first messagerewritten answer" {
+		t.Fatalf("assembled text = %q", got)
+	}
+}
+
+func TestStreamAssemblerIDLessEvents(t *testing.T) {
+	a := &streamAssembler{}
+	// Id-less accumulated emissions (older CLIs) extend in place.
+	if chunk, replace := a.apply("", "par"); chunk != "par" || replace {
+		t.Fatalf("first id-less: chunk=%q replace=%v", chunk, replace)
+	}
+	if chunk, replace := a.apply("", "partial"); chunk != "tial" || replace {
+		t.Fatalf("id-less extension: chunk=%q replace=%v", chunk, replace)
+	}
+	// An id-less event that does not extend the text starts a new segment
+	// rather than discarding what came before.
+	if chunk, replace := a.apply("", "next message"); chunk != "next message" || replace {
+		t.Fatalf("id-less new segment: chunk=%q replace=%v", chunk, replace)
+	}
+	if got := a.text(); got != "partialnext message" {
+		t.Fatalf("assembled text = %q", got)
+	}
+}
+
+func TestStreamAssemblerFinalTextFallsBackToResult(t *testing.T) {
+	a := &streamAssembler{}
+	if got := a.finalText("  result only  "); got != "result only" {
+		t.Fatalf("finalText fallback = %q", got)
+	}
+	a.apply("m1", "   ")
+	if got := a.finalText("result"); got != "result" {
+		t.Fatalf("whitespace-only assistant text must fall back: %q", got)
+	}
+}
