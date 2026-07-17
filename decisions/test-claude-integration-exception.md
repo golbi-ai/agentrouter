@@ -18,7 +18,7 @@ alternatives_rejected:
 triggers_review_if: |
     A second integration test that invokes the Claude CLI is added outside the claude-CLI package, suggesting the pattern should be generalized to a repo-wide integration test strategy rather than remaining package-local.
 supersedes: null
-last_validated: 2026-06
+last_validated: 2026-07
 ---
 
-`TestCLIJSONSchema` is the canonical example of this pattern. It calls `RunJSON` against a real Claude session and asserts all `CLIStats` and `Usage` fields are populated, re-runs with raw `exec.Command` to verify every field the structs depend on is present, and logs unrecognized fields with `t.Logf("NOTE: ...")` so future CLI schema additions surface without failing the test. The test skips automatically when `DECIDE_INTEGRATION != "1"` or when `claude` is not on PATH. The test lives in `pkg/llm` after the consolidation that dissolved the former `internal/claude` package.
+`TestCLIJSONSchema` is the canonical example of this pattern. It calls the unexported stream-json batch runner (`runStreamJSON`, the path behind `Complete`) against a real Claude session and asserts all `CLIStats` and `Usage` fields are populated, re-runs with raw `exec.Command` to verify every field the structs depend on is present, and logs unrecognized fields with `t.Logf("NOTE: ...")` so future CLI schema additions surface without failing the test. The test skips automatically when `DECIDE_INTEGRATION != "1"` (or its `AGENTROUTER_INTEGRATION` alias is unset) or when `claude` is not on PATH. The test lives in `pkg/llm` after the consolidation that dissolved the former `internal/claude` package.

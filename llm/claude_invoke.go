@@ -267,20 +267,28 @@ func Run(opts Opts) (string, error) {
 	return result.Text, nil
 }
 
-// runJSON executes a Claude CLI invocation with --output-format json and
-// returns both the text result and session stats. It forces OutputFormat
-// to "json" and IsolateSettings = true regardless of what the caller set.
-// Unexported: its only caller is claudeCLI.Complete in this package
-// (claude-run-json-stats-api); external callers use the raw Run/BuildArgs
-// escape hatch or a Provider instead.
-func runJSON(opts Opts) (runResult, error) {
-	opts.OutputFormat = "json"
+// runStreamJSON executes a Claude CLI invocation with --output-format
+// stream-json (print mode requires --verbose alongside it) and assembles the
+// complete multi-message assistant text plus session stats from the event
+// stream. The json envelope's `result` field holds only the LAST assistant
+// message of a long single-turn generation, so batch completion reads the
+// stream events instead of the envelope. It forces the format and
+// IsolateSettings = true regardless of what the caller set. Unexported: its
+// only caller is claudeCLI.Complete in this package; external callers use
+// the raw Run/BuildArgs escape hatch or a Provider instead.
+func runStreamJSON(opts Opts) (runResult, error) {
+	opts.OutputFormat = "stream-json"
+	// buildArgs auto-suppresses --print for stream-json (the interactive
+	// streaming posture); this is a blocking batch call, so force the proven
+	// agent-runner combination: --print --output-format stream-json --verbose.
+	opts.Print = true
+	opts.Verbose = true
 	return runRawWithRetry(applyBatchPolicy(opts))
 }
 
 // applyBatchPolicy enforces invariants shared by all batch entry points
-// (Run, runJSON): IsolateSettings is forced on so the subprocess does not
-// inherit interactive-session hooks or other user-level config. Separated
+// (Run, runStreamJSON): IsolateSettings is forced on so the subprocess does
+// not inherit interactive-session hooks or other user-level config. Separated
 // out so tests can verify the policy without invoking the claude CLI.
 func applyBatchPolicy(opts Opts) Opts {
 	opts.IsolateSettings = true
@@ -339,8 +347,81 @@ func runRaw(opts Opts) (runResult, error) {
 		}
 		return r, err
 	}
+	if opts.OutputFormat == "stream-json" {
+		r, err := parseStreamJSONResult(stdout.Bytes())
+		if err == nil {
+			r.RawJSON = stdout.Bytes()
+		}
+		return r, err
+	}
 
 	return runResult{Text: strings.TrimSpace(stdout.String())}, nil
+}
+
+// parseStreamJSONResult assembles a runResult from Claude's stream-json NDJSON
+// events: assistant messages supply the text (concatenated across message ids
+// by streamAssembler, so a turn split over several messages is never
+// front-truncated to its last message), and the result event supplies stats.
+// The result event's text is used only when no assistant text was seen. Stats
+// follow the envelope parser's rules: modelUsage entries are summed when
+// present, otherwise the top-level usage is taken; all stats are best-effort.
+func parseStreamJSONResult(data []byte) (runResult, error) {
+	assembler := &streamAssembler{}
+	var result *cliStreamEvent
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var ev cliStreamEvent
+		if err := json.Unmarshal(line, &ev); err != nil {
+			continue
+		}
+		switch ev.Type {
+		case "assistant":
+			assembler.apply(ev.messageID(), ev.text())
+		case "result":
+			event := ev
+			result = &event
+		}
+	}
+	if result == nil && strings.TrimSpace(assembler.text()) == "" {
+		return runResult{}, fmt.Errorf("parsing claude stream-json output: no assistant or result events")
+	}
+	resultText := ""
+	r := runResult{}
+	if result != nil {
+		if result.IsError {
+			return runResult{}, fmt.Errorf("claude returned error: %s", result.Result)
+		}
+		resultText = result.Result
+		usage := Usage{}
+		if len(result.ModelUsage) > 0 {
+			for _, m := range result.ModelUsage {
+				usage.InputTokens += m.InputTokens
+				usage.OutputTokens += m.OutputTokens
+				usage.CacheCreationInputTokens += m.CacheCreationInputTokens
+				usage.CacheReadInputTokens += m.CacheReadInputTokens
+			}
+		} else if result.Usage != nil {
+			usage = Usage{
+				InputTokens:              result.Usage.InputTokens,
+				OutputTokens:             result.Usage.OutputTokens,
+				CacheCreationInputTokens: result.Usage.CacheCreationInputTokens,
+				CacheReadInputTokens:     result.Usage.CacheReadInputTokens,
+			}
+		}
+		r.SessionID = result.SessionID
+		r.Stats = &CLIStats{
+			TotalCostUSD:  result.TotalCostUSD,
+			DurationMS:    result.DurationMS,
+			DurationAPIMS: result.DurationAPIMS,
+			NumTurns:      result.NumTurns,
+			Usage:         usage,
+		}
+	}
+	r.Text = assembler.finalText(resultText)
+	return r, nil
 }
 
 // errDetailMaxLen bounds the failure detail appended to a non-zero-exit

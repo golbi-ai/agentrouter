@@ -104,7 +104,7 @@ The Stream interface follows a pull model (caller calls Next in a loop) rather t
 
 `Chunk.Replace=false` means append `Text` to accumulated content. `Chunk.Replace=true` means `Text` is the complete replacement for all accumulated content so far.
 
-API providers (Anthropic direct, OpenAI-compatible) always emit incremental deltas — `Replace` is always false. ClaudeCLI emits accumulated text per assistant event and may rewrite mid-stream (e.g., after a think block). The ClaudeCLI provider sets `Replace=true` when the new accumulated text is not a prefix-extension of the prior accumulated text.
+API providers (Anthropic direct, OpenAI-compatible) always emit incremental deltas — `Replace` is always false. ClaudeCLI emits per-message accumulated text, and a long turn may span several assistant messages. The ClaudeCLI provider tracks message identity when emitting Chunks: extending the current message emits the suffix as an append; a re-emission of the same message with rewritten text emits `Replace=true` carrying the full accumulated turn (completed messages plus the rewrite); a new message appends its text as a fresh segment, so earlier messages are never dropped. See `claude-stream-json-turn-assembly` for the assembly rule shared with the batch path.
 
 `Response().Text` is always the final authoritative full text regardless of how Chunk events were emitted during streaming.
 

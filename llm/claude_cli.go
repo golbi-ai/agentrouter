@@ -115,10 +115,13 @@ func (c *claudeCLI) Complete(ctx context.Context, req Request) (Response, error)
 	}
 	defer cleanup()
 
-	// IsolateSettings and DisableTools are also forced by runJSON's batch
+	// IsolateSettings and DisableTools are also forced by runStreamJSON's batch
 	// policy; set explicitly here so Complete and Stream read identically.
 	// No Timeout: cancellation is the caller's context, like the API providers.
-	r, err := runJSON(Opts{
+	// Stream-json rather than the json envelope: the envelope's result field
+	// carries only the last assistant message of a long multi-message turn,
+	// front-truncating the completion.
+	r, err := runStreamJSON(Opts{
 		Ctx:                  ctx,
 		Prompt:               tail,
 		SystemPromptFile:     sysFile,
@@ -188,8 +191,9 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 		// versus the 64K/1M used in anthropic.go and openai.go.
 		scanner.Buffer(make([]byte, 0, 256*1024), 4*1024*1024)
 
-		last := ""
+		assembler := &streamAssembler{}
 		final := Response{}
+		resultText := ""
 		for scanner.Scan() {
 			var ev cliStreamEvent
 			if err := json.Unmarshal(scanner.Bytes(), &ev); err != nil {
@@ -197,18 +201,19 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 			}
 			switch ev.Type {
 			case "assistant":
-				full := ev.text()
-				// Assistant events carry accumulated text: emit the suffix on a
-				// clean append, or a full replacement when the model rewrites.
-				if strings.HasPrefix(full, last) {
-					s.push(full[len(last):])
-				} else {
-					s.replace(full)
+				// Assistant events carry per-message accumulated text; the
+				// assembler emits the suffix on a clean extension, a full
+				// replacement on a same-message rewrite, and an appended
+				// segment when a new message starts mid-turn.
+				chunk, replace := assembler.apply(ev.messageID(), ev.text())
+				if replace {
+					s.replace(chunk)
+				} else if chunk != "" {
+					s.push(chunk)
 				}
-				last = full
 			case "result":
+				resultText = ev.Result
 				final = Response{
-					Text:         strings.TrimSpace(ev.Result),
 					FinishReason: normalizeFinishReason(ev.StopReason),
 					Stats:        ev.stats(),
 				}
@@ -218,6 +223,9 @@ func (c *claudeCLI) Stream(ctx context.Context, req Request) (Stream, error) {
 			s.finish(Response{}, fmt.Errorf("claude cli: read stream: %w", err))
 			return
 		}
+		// The result event's text holds only the last assistant message of a
+		// multi-message turn, so the assembled text takes precedence.
+		final.Text = assembler.finalText(resultText)
 		s.finish(final, nil)
 	}()
 	return s, nil
@@ -292,18 +300,22 @@ type cliStreamEvent struct {
 	SessionID string `json:"session_id"`
 
 	Message *struct {
+		ID      string `json:"id"`
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"message"`
 
-	Result       string                   `json:"result"`
-	StopReason   string                   `json:"stop_reason"`
-	TotalCostUSD float64                  `json:"total_cost_usd"`
-	DurationMS   int                      `json:"duration_ms"`
-	Usage        *cliUsage                `json:"usage"`
-	ModelUsage   map[string]cliModelUsage `json:"modelUsage"`
+	Result        string                   `json:"result"`
+	IsError       bool                     `json:"is_error"`
+	StopReason    string                   `json:"stop_reason"`
+	TotalCostUSD  float64                  `json:"total_cost_usd"`
+	DurationMS    int                      `json:"duration_ms"`
+	DurationAPIMS int                      `json:"duration_api_ms"`
+	NumTurns      int                      `json:"num_turns"`
+	Usage         *cliUsage                `json:"usage"`
+	ModelUsage    map[string]cliModelUsage `json:"modelUsage"`
 }
 
 func (e cliStreamEvent) text() string {
@@ -317,6 +329,61 @@ func (e cliStreamEvent) text() string {
 		}
 	}
 	return b.String()
+}
+
+func (e cliStreamEvent) messageID() string {
+	if e.Message == nil {
+		return ""
+	}
+	return e.Message.ID
+}
+
+// streamAssembler folds assistant events into the complete text of one turn.
+// A long generation spans several assistant messages, each re-emitted with
+// accumulated text under its own message id; the result event's `result`
+// field carries only the LAST of those messages, so the assembled assistant
+// text — not the result event — is the authoritative response text.
+type streamAssembler struct {
+	completed strings.Builder // text of messages that have finished
+	currentID string          // message id of the segment being accumulated
+	current   string          // accumulated text of that segment
+}
+
+// apply folds one assistant event and returns the chunk to emit: the suffix
+// on a clean extension of the current message, or — when the same message is
+// re-emitted with rewritten text — the full replacement (replace=true). A new
+// message id completes the current segment and starts the next; an id-less
+// event that does not extend the current text also starts a new segment, so
+// prior messages are never discarded on the strength of a missing id.
+func (a *streamAssembler) apply(id, full string) (chunk string, replace bool) {
+	sameMessage := id != "" && id == a.currentID
+	extension := strings.HasPrefix(full, a.current)
+	switch {
+	case sameMessage && extension, id == "" && a.currentID == "" && extension:
+		chunk = full[len(a.current):]
+		a.current = full
+		return chunk, false
+	case sameMessage:
+		a.current = full
+		return a.completed.String() + full, true
+	default:
+		a.completed.WriteString(a.current)
+		a.currentID, a.current = id, full
+		return full, false
+	}
+}
+
+// text returns the full assembled assistant text of the turn so far.
+func (a *streamAssembler) text() string { return a.completed.String() + a.current }
+
+// finalText selects the authoritative response text: the assembled assistant
+// text whenever any was seen, else the result event's text (older CLIs may
+// emit a result with no assistant events).
+func (a *streamAssembler) finalText(result string) string {
+	if text := strings.TrimSpace(a.text()); text != "" {
+		return text
+	}
+	return strings.TrimSpace(result)
 }
 
 // stats builds Stats from a result event, summing modelUsage when present

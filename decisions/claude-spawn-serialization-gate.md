@@ -63,4 +63,4 @@ The batch path previously called `cmd.Run()`; the gate requires splitting that i
 gated `Start` followed by `Wait`. The combined error funnel keeps the pre-split behavior
 byte-for-byte — a spawn failure and a non-zero exit surface through the same branches,
 including the `ErrNoOutput` sentinel wrap ([[claude-cli-error-surfacing]]) and the
-stats-envelope contract ([[claude-run-json-stats-api]]).
+batch stats contract ([[claude-stream-json-turn-assembly]]).
