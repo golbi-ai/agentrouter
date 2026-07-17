@@ -114,7 +114,7 @@ might need decision coverage, but it doesn't block merge on its own.
 ## Adding a provider
 
 New agent-CLI and HTTP adapters are accepted during v0.x, but the bar is
-deliberately high, because agentrouter deliberately does not expose a
+deliberately high, because AgentRouter deliberately does not expose a
 public adapter framework or plugin interface (see
 `agent-cli-shared-scaffold-unexported` in `decisions/`) — every adapter is
 an in-tree, concrete, unexported type behind its own per-provider
